@@ -283,9 +283,9 @@ export default function App() {
 
     nextData = reconcileSomedayReferences(currentData, nextData, nowIso());
     if (nextData.somedayMaybe !== currentData.somedayMaybe) collectionNames = [...new Set([...collectionNames, 'somedayMaybe'])];
+    if (sync.trackDataChange(collectionNames, nextData) === false) return;
     kaizenDataRef.current = nextData;
     setKaizenData(nextData);
-    sync.trackDataChange(collectionNames, nextData);
   }
 
   function navigate(section, noteSection = null) {

@@ -1,3 +1,5 @@
+import { getBrowserStorage, storageOwner } from "../utils/accountStorage.js";
+import { pullRecords, writeRecord } from "../lib/recordTransport.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { COLLECTIONS, MIGRATION_VERSION } from "../lib/kaizenData.js";
 import { persistNextActionChange } from '../lib/nextActions.js';
@@ -9,7 +11,6 @@ import {
 import {
   applyChangedRecords,
   analyzeDuplicateRecords,
-  clearLocalKaizenDataForAccount,
   countDataItems,
   countRecords,
   createDeviceSnapshot,
@@ -23,7 +24,7 @@ import {
   getBestLocalRecoveryData,
   getOrCreateDeviceId,
   mergeBootstrapRecords,
-  mergeRecords,
+  mergeQueuedOperations,
   mergeQueuedRecords,
   normalizeLegacyData,
   normalizeSyncQueue,
@@ -39,8 +40,6 @@ import {
   recordsFromData,
   serializeRecordForSupabase,
   summarizeDeviceSnapshots,
-  writeLegacyData,
-  writeSyncCache,
   writeSyncMeta,
   writeSyncQueue,
 } from "../lib/syncCore.js";
@@ -76,7 +75,7 @@ function summarizePreImportSnapshot(snapshot) {
 function readInitialLocalRecords() {
   const cachedRecords = readSyncCache().records || [];
 
-  if (countRecords(cachedRecords) > 0) {
+  if (cachedRecords.length > 0) {
     return cachedRecords;
   }
 
@@ -162,21 +161,20 @@ export function useKaizenSync({ onReplaceData }) {
   const queueRef = useRef(normalizeSyncQueue(readSyncQueue()));
   const hasBootstrappedRef = useRef(false);
   const flushPromiseRef = useRef(null);
+  const retryTimerRef = useRef(null);
+  const retryDelayRef = useRef(500);
+  useEffect(() => () => window.clearTimeout(retryTimerRef.current), []);
 
-  const user = session?.user || null;
+  const user = session?.user?.id === storageOwner ? session?.user : null;
   const canUseCloud = Boolean(supabase && user && isOnline);
 
   async function fetchRemoteRecords() {
-    const { data: remoteRows, error } = await supabase
-      .from("kaizen_records")
-      .select("collection,id,data,created_at,updated_at,deleted_at,version")
-      .eq("user_id", user.id);
+    const rows = await pullRecords(supabase, user.id, assertActive);
+    return rows.map(deserializeRecordFromSupabase);
+  }
 
-    if (error) {
-      throw error;
-    }
-
-    return (remoteRows || []).map(deserializeRecordFromSupabase);
+  function assertActive() {
+    if (!user || readCachedSupabaseSession()?.user?.id !== user.id) throw new Error("Sessione cambiata");
   }
 
   function writeDeviceMigrationMeta(patch) {
@@ -383,14 +381,23 @@ export function useKaizenSync({ onReplaceData }) {
 
   const replaceFromRecords = useCallback(
     (records) => {
-      recordsRef.current = records;
-      writeSyncCache(records);
       const nextData = dataFromRecords(records);
-      writeLegacyData(nextData);
+      if (!persistNextActionChange(nextData, COLLECTIONS.map(c => c.name), records, queueRef.current)) {
+        throw new Error("Salvataggio locale non riuscito");
+      }
+      recordsRef.current = records;
       onReplaceData(nextData);
     },
     [onReplaceData],
   );
+
+  useEffect(() => getBrowserStorage()?.followChanges?.(() => {
+    const records = readInitialLocalRecords();
+    recordsRef.current = records;
+    queueRef.current = normalizeSyncQueue(readSyncQueue());
+    onReplaceData(dataFromRecords(records));
+    setDiagnostics(current => ({ ...current, cacheCount: countRecords(records), queueCount: queueRef.current.length }));
+  }), [onReplaceData]);
 
   const flushQueue = useCallback(async () => {
     if (!canUseCloud) {
@@ -418,7 +425,6 @@ export function useKaizenSync({ onReplaceData }) {
           remoteRecords,
         });
         queueRef.current = reconciliation.queue;
-        writeSyncQueue(queueRef.current);
         replaceFromRecords(reconciliation.records);
         setDiagnostics((current) => ({
           ...current,
@@ -434,8 +440,9 @@ export function useKaizenSync({ onReplaceData }) {
           const result = await flushQueuedOperations({
             getQueue: () => queueRef.current,
             setQueue: (nextQueue) => {
-              queueRef.current = normalizeSyncQueue(nextQueue);
-              writeSyncQueue(queueRef.current);
+              const queue = normalizeSyncQueue(nextQueue);
+              writeSyncQueue(queue);
+              queueRef.current = queue;
               setDiagnostics((current) => ({
                 ...current,
                 cacheCount: countRecords(recordsRef.current),
@@ -444,20 +451,10 @@ export function useKaizenSync({ onReplaceData }) {
               }));
             },
             sendBatch: async (batch) => {
-              const rows = batch.map((item) =>
-                serializeRecordForSupabase(item.record, user.id),
-              );
-
-              if (rows.length === 0) {
-                return;
-              }
-
-              const { error } = await supabase
-                .from("kaizen_records")
-                .upsert(rows, { onConflict: "user_id,collection,id" });
-
-              if (error) {
-                throw error;
+              for (const item of batch) {
+                assertActive();
+                await writeRecord(supabase, serializeRecordForSupabase(item.record, user.id), item.expectedVersion);
+                assertActive();
               }
             },
           });
@@ -466,23 +463,22 @@ export function useKaizenSync({ onReplaceData }) {
             throw result.error;
           }
 
-          if (result.flushedCount === 0) {
-            break;
-          }
-
-          const timestamp = new Date().toISOString();
-          setLastSuccessfulSyncAt(timestamp);
-          markDeviceMigrationCompleted({
-            completedAt: timestamp,
-            lastSuccessfulSyncAt: timestamp,
-          });
-          await supabase.from("kaizen_sync_state").upsert({
+          const timestamp = result.flushedCount > 0
+            ? new Date().toISOString() : readSyncMeta().pendingSyncStateAt;
+          if (!timestamp) break;
+          writeSyncMeta({ pendingSyncStateAt: timestamp });
+          const { error: stateError } = await supabase.from("kaizen_sync_state").upsert({
             user_id: user.id,
             migration_version: MIGRATION_VERSION,
             migration_completed_at: readSyncMeta().migrationCompletedAt || timestamp,
             last_successful_sync_at: timestamp,
           });
 
+          if (stateError) throw stateError;
+          assertActive();
+          writeSyncMeta({ pendingSyncStateAt: null });
+          setLastSuccessfulSyncAt(timestamp);
+          markDeviceMigrationCompleted({ completedAt: timestamp, lastSuccessfulSyncAt: timestamp });
           if (normalizeSyncQueue(queueRef.current).length === 0) {
             break;
           }
@@ -494,14 +490,19 @@ export function useKaizenSync({ onReplaceData }) {
           remoteRecords: confirmedRemoteRecords,
         });
         queueRef.current = confirmation.queue;
-        writeSyncQueue(queueRef.current);
         replaceFromRecords(confirmation.records);
         shouldContinueFlush = queueRef.current.length > 0;
 
+        retryDelayRef.current = 500;
         setStatus(STATUS.synced);
         setMessage("");
         return true;
       } catch (error) {
+        if (navigator.onLine && (queueRef.current.length || readSyncMeta().pendingSyncStateAt) && readCachedSupabaseSession()?.user?.id === user.id) {
+          window.clearTimeout(retryTimerRef.current);
+          retryTimerRef.current = window.setTimeout(() => flushQueue(), retryDelayRef.current);
+          retryDelayRef.current = Math.min(30000, retryDelayRef.current * 2);
+        }
         console.error("Kaizen sync queue error", error);
         setStatus(navigator.onLine ? STATUS.error : STATUS.offline);
         setMessage("Modifica in attesa di sincronizzazione. Riprovero' appena possibile.");
@@ -750,7 +751,7 @@ export function useKaizenSync({ onReplaceData }) {
         (payload) => {
           const row = payload.new || payload.old;
 
-          if (!row) {
+          if (!row || row.user_id !== user.id || readCachedSupabaseSession()?.user?.id !== user.id) {
             return;
           }
 
@@ -765,7 +766,9 @@ export function useKaizenSync({ onReplaceData }) {
             return;
           }
 
-          const nextRecords = applyChangedRecords(recordsRef.current, [incoming]);
+          if (recordsRef.current.some(r => r.id === incoming.id && r.collection === incoming.collection && r.version >= incoming.version)) return;
+          const nextRecords = recordsRef.current.filter(r => r.collection !== incoming.collection || r.id !== incoming.id);
+          nextRecords.push(incoming);
           replaceFromRecords(nextRecords);
         },
       )
@@ -790,32 +793,18 @@ export function useKaizenSync({ onReplaceData }) {
         return;
       }
 
-      if (options.nextActionOperation) {
-        const changes = diffDataRecords(recordsRef.current, nextData, validCollectionNames);
-        if (!changes.length) return true;
-        const records = applyChangedRecords(recordsRef.current, changes);
-        const queue = mergeQueuedRecords(queueRef.current, changes);
-        if (!persistNextActionChange(nextData, validCollectionNames, records, queue)) return false;
-        recordsRef.current = records;
-        enqueueRecords(changes, queue);
-        return true;
+      const changes = diffDataRecords(recordsRef.current, nextData, validCollectionNames);
+      if (!changes.length) return true;
+      const records = applyChangedRecords(recordsRef.current, changes);
+      const queue = mergeQueuedRecords(queueRef.current, changes);
+      if (!persistNextActionChange(nextData, validCollectionNames, records, queue)) {
+        setStatus(STATUS.error);
+        setMessage("Modifica non salvata. Verifica lo spazio disponibile e ricarica se hai usato un’altra scheda.");
+        return false;
       }
-
-      writeLegacyData(nextData);
-
-      const changes = diffDataRecords(
-        recordsRef.current,
-        nextData,
-        validCollectionNames,
-      );
-
-      if (changes.length === 0) {
-        return;
-      }
-
-      recordsRef.current = applyChangedRecords(recordsRef.current, changes);
-      writeSyncCache(recordsRef.current);
-      enqueueRecords(changes);
+      recordsRef.current = records;
+      enqueueRecords(changes, queue);
+      return true;
     },
     [enqueueRecords],
   );
@@ -882,13 +871,6 @@ export function useKaizenSync({ onReplaceData }) {
     const localCount = countDataItems(recovery.data);
     const sourceFingerprint = fingerprintRecords(localRecords);
 
-    if (localCount > 0) {
-      writeLegacyData(recovery.data);
-      onReplaceData(recovery.data);
-      recordsRef.current = localRecords;
-      writeSyncCache(localRecords);
-    }
-
     writeDeviceMigrationMeta({
       deviceMigrationId,
       deviceMigrationStartedAt: timestamp,
@@ -901,22 +883,7 @@ export function useKaizenSync({ onReplaceData }) {
     });
     setStatus(navigator.onLine ? STATUS.syncing : STATUS.offline);
 
-    let remoteRecords = [];
-    let remoteFetchSucceeded = false;
-
-    try {
-      if (!navigator.onLine) {
-        throw new Error("Offline");
-      }
-
-      remoteRecords = await fetchRemoteRecords();
-      remoteFetchSucceeded = true;
-    } catch (error) {
-      console.warn("Kaizen manual import remote fetch skipped", error);
-      setStatus(STATUS.offline);
-      setMessage("Dati locali salvati. L'import andra' in coda finche' torna la connessione.");
-    }
-
+    const remoteRecords = await fetchRemoteRecords();
     const merged = mergeBootstrapRecords({
       localRecords,
       recoverySource: recovery.source,
@@ -924,10 +891,13 @@ export function useKaizenSync({ onReplaceData }) {
       warnings: recovery.warnings,
     });
     const mergedCount = merged.mergedCount;
-    const remoteCount = remoteFetchSucceeded ? merged.remoteCount : null;
+    const remoteCount = merged.remoteCount;
     const alreadyPresentCount = Math.max(0, localCount - merged.remoteUpserts.length);
 
-    replaceFromRecords(merged.mergedRecords);
+    const pending = mergeQueuedRecords(queueRef.current, merged.remoteUpserts);
+    const complete = reconcileSyncRecords({ queue: pending, remoteRecords });
+    queueRef.current = complete.queue;
+    replaceFromRecords(complete.records);
     setDiagnostics((current) => ({
       ...current,
       backupKey,
@@ -961,9 +931,9 @@ export function useKaizenSync({ onReplaceData }) {
 
     let flushed = true;
 
-    if (merged.remoteUpserts.length > 0) {
-      flushed = await enqueueRecords(merged.remoteUpserts);
-    } else if (remoteFetchSucceeded) {
+    if (complete.queue.length > 0) {
+      flushed = await flushQueue();
+    } else {
       markDeviceMigrationCompleted({
         completedAt: new Date().toISOString(),
         conflictCount: merged.conflicts.length,
@@ -1018,7 +988,7 @@ export function useKaizenSync({ onReplaceData }) {
     const remoteRecords = await fetchRemoteRecords();
     const remoteCount = countRecords(remoteRecords);
 
-    clearLocalKaizenDataForAccount();
+    if (queueRef.current.length) throw new Error("Sincronizzare prima le modifiche pendenti");
     replaceFromRecords(remoteRecords);
     writeDeviceSettings({
       ignoreLocalForCloudImport: true,
@@ -1092,6 +1062,7 @@ export function useKaizenSync({ onReplaceData }) {
       exportedAt: new Date().toISOString(),
       deviceId,
       migrationVersion: MIGRATION_VERSION,
+      owner: storageOwner || null,
       recovery: {
         backupCount: recovery.backupCount,
         backupKey: recovery.backupKey,
@@ -1188,12 +1159,31 @@ export function useKaizenSync({ onReplaceData }) {
   async function importBackup(file) {
     const text = await file.text();
     const parsed = JSON.parse(text);
+    if (parsed.owner && parsed.owner !== storageOwner) throw new Error("Backup di un altro account");
     const backupData = parsed.data || parsed;
+    if (!COLLECTIONS.some(c => Object.hasOwn(backupData, c.name)) && !Array.isArray(parsed.syncCache?.records)) {
+      throw new Error("Formato di backup sconosciuto");
+    }
     const normalized = normalizeLegacyData(backupData);
-    const backupRecords = recordsFromData(normalized.data);
-    const merged = mergeRecords(recordsRef.current, backupRecords);
-    replaceFromRecords(merged.mergedRecords);
-    enqueueRecords(merged.remoteUpserts);
+    const baseRecords = parsed.syncCache?.records?.length
+      ? parsed.syncCache.records : recordsFromData(normalized.data);
+    const backupRecords = reconcileSyncRecords({
+      queue: parsed.syncQueue || [], remoteRecords: baseRecords,
+    }).records;
+    if (backupRecords.some(r => !r?.id || !COLLECTIONS.some(c => c.name === r.collection))) {
+      throw new Error("Record di backup non valido");
+    }
+    const imported = mergeQueuedRecords([], backupRecords).map(op => ({ ...op, expectedVersion: 0 }));
+    const merged = reconcileSyncRecords({ remoteRecords: recordsRef.current, queue: imported });
+    const nextQueue = mergeQueuedOperations(queueRef.current, merged.queue);
+    const nextData = dataFromRecords(merged.records);
+    if (!persistNextActionChange(nextData, COLLECTIONS.map(c => c.name), merged.records, nextQueue)) {
+      throw new Error("Ripristino locale non riuscito");
+    }
+    queueRef.current = nextQueue;
+    recordsRef.current = merged.records;
+    onReplaceData(nextData);
+    await enqueueRecords(merged.remoteUpserts, nextQueue);
     return {
       conflictCount: merged.conflicts.length,
       importedCount: backupRecords.length,
@@ -1209,6 +1199,7 @@ export function useKaizenSync({ onReplaceData }) {
     const uploaded = [];
     try {
       for (const file of files) {
+        assertActive();
         const attachmentId = crypto.randomUUID();
         const safeName = file.name.replace(/[^a-zA-Z0-9._-]+/g, "-");
         const path = `${user.id}/${archiveItemId}/${attachmentId}-${safeName}`;
@@ -1234,15 +1225,23 @@ export function useKaizenSync({ onReplaceData }) {
       }
       throw error;
     }
+    assertActive();
     return uploaded;
+  }
+
+  function assertAttachmentOwner(path) {
+    assertActive();
+    if (path?.split("/")[0] !== user.id) throw new Error("Allegato di un altro account");
   }
 
   async function downloadArchiveAttachment(attachment) {
     if (!canUseCloud) throw new Error("Accedi a Kaizen per aprire l'allegato.");
+    assertAttachmentOwner(attachment.path);
     const { data: blob, error } = await supabase.storage
       .from("archive-attachments")
       .download(attachment.path);
     if (error) throw error;
+    assertActive();
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -1253,6 +1252,7 @@ export function useKaizenSync({ onReplaceData }) {
 
   async function deleteArchiveAttachments(attachments = []) {
     if (!canUseCloud || attachments.length === 0) return;
+    attachments.forEach(attachment => assertAttachmentOwner(attachment.path));
     const { error } = await supabase.storage
       .from("archive-attachments")
       .remove(attachments.map((attachment) => attachment.path));

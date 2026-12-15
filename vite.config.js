@@ -49,6 +49,23 @@ function kaizenPwa() {
   };
 }
 
+const hosted = Boolean(process.env.KAIZEN_VERCEL_BUILD || process.env.VERCEL || process.env.VERCEL_ENV);
+const offlinePreview = hosted && process.env.VERCEL_ENV !== "production";
+
 export default defineConfig({
-  plugins: [react(), kaizenPwa()],
+  envPrefix: offlinePreview ? [] : "VITE_",
+  plugins: [
+    react(),
+    kaizenPwa(),
+    offlinePreview && {
+      name: "kaizen-offline-preview",
+      transformIndexHtml() {
+        return [{
+          tag: "meta",
+          attrs: { "http-equiv": "Content-Security-Policy", content: "connect-src 'self'" },
+          injectTo: "head-prepend",
+        }];
+      },
+    },
+  ],
 });

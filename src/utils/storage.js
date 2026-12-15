@@ -1,6 +1,7 @@
+import { getBrowserStorage } from "../utils/accountStorage.js";
 export function readStorage(key, fallback) {
   try {
-    const storage = getStorage();
+    const storage = getBrowserStorage();
     const value = storage?.getItem(key);
     return value ? JSON.parse(value) : fallback;
   } catch {
@@ -10,14 +11,10 @@ export function readStorage(key, fallback) {
 
 export function writeStorage(key, value) {
   try {
-    getStorage()?.setItem(key, JSON.stringify(value));
+    getBrowserStorage()?.setItem(key, JSON.stringify(value));
     return true;
   } catch (error) {
     console.warn(`Kaizen localStorage write failed for ${key}`, error);
     return false;
   }
-}
-
-function getStorage() {
-  return typeof window !== "undefined" ? window.localStorage : undefined;
 }

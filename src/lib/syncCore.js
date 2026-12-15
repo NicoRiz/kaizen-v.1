@@ -1,3 +1,4 @@
+import { getBrowserStorage } from "../utils/accountStorage.js";
 import {
   COLLECTIONS,
   COLLECTION_BY_NAME,
@@ -371,7 +372,7 @@ export function readSyncQueue() {
 }
 
 export function writeSyncQueue(queue) {
-  writeStorage(STORAGE_KEYS.syncQueue, queue);
+  if (!writeStorage(STORAGE_KEYS.syncQueue, queue)) throw new Error("Coda locale non salvata");
 }
 
 export function readSyncMeta() {
@@ -906,6 +907,7 @@ export function normalizeSyncQueue(queue = []) {
         id: item.id || createId(),
         createdAt: item.createdAt || nowIso(),
         attempts: item.attempts || 0,
+        expectedVersion: item.expectedVersion ?? Math.max(0, (item.record.version || 1) - 1),
         collection: item.collection || item.record.collection,
         record: item.record,
         recordId: item.recordId || item.record.id,
@@ -930,7 +932,7 @@ export function mergeQueuedOperations(existingQueue = [], operations = []) {
   for (const item of normalizeSyncQueue(operations)) {
     const key = operationKey(item);
     const existing = byKey.get(key);
-    byKey.set(key, existing ? { ...item, attempts: existing.attempts } : item);
+    byKey.set(key, existing ? { ...item, expectedVersion: existing.expectedVersion, attempts: existing.attempts } : item);
   }
 
   return [...byKey.values()];
@@ -945,7 +947,11 @@ export function removeFlushedOperations(queue = [], flushedOperations = []) {
     normalizeSyncQueue(flushedOperations).map((item) => item.id),
   );
 
-  return normalizeSyncQueue(queue).filter((item) => !flushedIds.has(item.id));
+  const confirmed = new Map(flushedOperations.map(item => [operationKey(item), item]));
+  return normalizeSyncQueue(queue).filter(item => !flushedIds.has(item.id)).map(item => {
+    const previous = confirmed.get(operationKey(item));
+    return previous ? { ...item, expectedVersion: previous.record.version } : item;
+  });
 }
 
 export function reconcileSyncRecords(options = {}) {
@@ -962,6 +968,7 @@ export function reconcileSyncRecords(options = {}) {
   const remoteUpserts = [];
   const conflicts = [];
 
+  const expectedVersions = new Map();
   for (const operation of pendingByKey.values()) {
     const localRecord = operation.record;
     const key = recordKey(localRecord);
@@ -974,16 +981,17 @@ export function reconcileSyncRecords(options = {}) {
     }
 
     if (recordsEqual(localRecord, remoteRecord)) {
-      recordsByKey.set(key, newerMetadata(localRecord, remoteRecord));
+      recordsByKey.set(key, remoteRecord);
       continue;
     }
 
     const localVersion = Number(localRecord.version) || 1;
     const remoteVersion = Number(remoteRecord.version) || 1;
 
-    if (localVersion > remoteVersion) {
+    if (operation.expectedVersion === remoteVersion && localVersion > remoteVersion) {
       recordsByKey.set(key, localRecord);
       remoteUpserts.push(localRecord);
+      expectedVersions.set(key, remoteVersion);
       continue;
     }
 
@@ -992,15 +1000,27 @@ export function reconcileSyncRecords(options = {}) {
     // A remote write reached the same record while this device was offline.
     // Keep the remote winner at the original id and preserve the local content
     // as a deterministic conflict copy instead of silently overwriting either.
-    if (!localRecord.deleted_at) {
+    if (localRecord.deleted_at && remoteRecord.deleted_at) continue;
+    {
+      // On delete/edit, keep the original ID deleted and preserve the edited data separately.
+      const deleting = Boolean(localRecord.deleted_at);
       const conflictRecord = createConflictRecord(
-        localRecord,
-        remoteRecord,
-        timestamp,
+        deleting ? remoteRecord : localRecord,
+        deleting ? localRecord : remoteRecord,
+        localRecord.updated_at || timestamp,
         idFactory,
       );
-      recordsByKey.set(recordKey(conflictRecord), conflictRecord);
-      remoteUpserts.push(conflictRecord);
+      const existingCopy = recordsByKey.get(recordKey(conflictRecord));
+      if (!existingCopy) {
+        recordsByKey.set(recordKey(conflictRecord), conflictRecord);
+        remoteUpserts.push(conflictRecord);
+      }
+      if (deleting) {
+        const tombstone = { ...localRecord, version: remoteVersion + 1 };
+        recordsByKey.set(key, tombstone);
+        remoteUpserts.push(tombstone);
+        expectedVersions.set(key, remoteVersion);
+      }
       conflicts.push({
         collection: localRecord.collection,
         id: localRecord.id,
@@ -1010,7 +1030,9 @@ export function reconcileSyncRecords(options = {}) {
   }
 
   const records = dedupeRecords([...recordsByKey.values()]);
-  const outgoingQueue = mergeQueuedRecords([], remoteUpserts, timestamp);
+  const outgoingQueue = mergeQueuedRecords([], remoteUpserts, timestamp).map(item => ({
+    ...item, expectedVersion: expectedVersions.get(operationKey(item)) ?? 0,
+  }));
 
   return {
     conflicts,
@@ -1335,8 +1357,8 @@ function recordsEqual(left, right) {
   return (
     left.collection === right.collection &&
     left.id === right.id &&
-    JSON.stringify(left.data) === JSON.stringify(right.data) &&
-    (left.deleted_at || null) === (right.deleted_at || null)
+    stableSerialize(left.data) === stableSerialize(right.data) &&
+    Boolean(left.deleted_at) === Boolean(right.deleted_at)
   );
 }
 
@@ -1384,10 +1406,6 @@ function isMeaningfulSingleton(value, fallback) {
   }
 
   return JSON.stringify(value) !== JSON.stringify(fallback);
-}
-
-function getBrowserStorage() {
-  return typeof window !== "undefined" ? window.localStorage : undefined;
 }
 
 function readStorageFrom(storage, key, fallback) {
