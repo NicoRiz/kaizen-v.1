@@ -25,3 +25,15 @@ export const supabase = supabaseConfig.isConfigured
       },
     })
   : null;
+
+
+export function readCachedSupabaseSession() {
+  try {
+    const raw = window.localStorage.getItem(SUPABASE_AUTH_STORAGE_KEY);
+    const parsed = JSON.parse(raw);
+    const session = parsed?.currentSession || parsed?.session || parsed;
+    return session?.user?.id ? session : null;
+  } catch {
+    return null;
+  }
+}

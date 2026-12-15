@@ -149,3 +149,31 @@ test("account storage keeps private notes, backup and queue separate from legacy
   assert.equal(b.getItem("queue"), null);
   assert.equal(raw.get("legacy"), "unattributed");
 });
+
+test("guard-aware transport falls back only when the proposed column is absent", async () => {
+  const row = { user_id: "a", collection: "nextActions", id: "fixture", data: {}, version: 3 };
+  const missingColumn = {
+    code: "PGRST204",
+    message: "Could not find the 'expected_version' column of 'kaizen_records' in the schema cache",
+  };
+  const conflict = { code: "PT409", message: "Versione Kaizen in conflitto" };
+  const updates = [];
+  let response;
+  const query = {
+    update(data) { updates.push(data); return this; },
+    eq() { return this; },
+    select() {
+      return updates.length === 1 ? { error: response } : { data: [{ id: row.id }] };
+    },
+  };
+  const client = { from: () => query };
+  response = missingColumn;
+  await writeRecord(client, row, 2);
+  assert.equal(updates.length, 2);
+  assert.equal(updates[0].expected_version, 2);
+  assert.equal(Object.hasOwn(updates[1], "expected_version"), false);
+  updates.length = 0;
+  response = conflict;
+  await assert.rejects(writeRecord(client, row, 2), error => error === conflict);
+  assert.equal(updates.length, 1);
+});

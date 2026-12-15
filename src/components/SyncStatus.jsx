@@ -50,7 +50,7 @@ export default function SyncStatus({ sync }) {
       );
     } catch (error) {
       console.error("Kaizen backup import error", error);
-      setImportMessage("Backup non importato: file non valido.");
+      setImportMessage(error instanceof Error ? error.message : "Backup non importato.");
     } finally {
       event.target.value = "";
     }
@@ -354,6 +354,11 @@ export default function SyncStatus({ sync }) {
               >
                 Esporta backup Kaizen
               </button>
+              {sync.exportUnassignedBackup && (
+                <button className="secondary-button" onClick={sync.exportUnassignedBackup} type="button">
+                  Esporta backup legacy del dispositivo
+                </button>
+              )}
               <button
                 className="secondary-button"
                 onClick={() => fileInputRef.current?.click()}

@@ -43,6 +43,39 @@ export function readLegacyDataFromStorage(storage = getBrowserStorage()) {
   );
 }
 
+// Old builds shared these keys across all logins. Keep the source intact.
+export function readUnassignedBackup(storage) {
+  const data = readLegacyDataFromStorage(storage);
+  const syncCache = readStorageFrom(storage, STORAGE_KEYS.syncCache, { records: [] });
+  const syncQueue = readStorageFrom(storage, STORAGE_KEYS.syncQueue, []);
+  const legacyBackups = readLegacyBackups(storage);
+  const deviceSnapshots = readDeviceSnapshots(storage);
+  if (!(countDataItems(data) || syncCache?.records?.length || syncQueue?.length || legacyBackups.length || deviceSnapshots.length)) {
+    return null;
+  }
+  return {
+    owner: null, type: "kaizen-unassigned", exportedAt: nowIso(),
+    data, syncCache, syncQueue, legacyBackups, deviceSnapshots,
+  };
+}
+
+export function recordsFromBackup(backup) {
+  const data = backup.data || backup;
+  if (!COLLECTIONS.some(c => Object.hasOwn(data, c.name)) &&
+      !Array.isArray(backup.syncCache?.records)) {
+    throw new Error("Formato di backup sconosciuto");
+  }
+  const normalized = normalizeLegacyData(data);
+  const records = new Map(recordsFromData(normalized.data).map(row => [recordKey(row), row]));
+  for (const row of backup.syncCache?.records || []) records.set(recordKey(row), row);
+  return {
+    records: reconcileSyncRecords({
+      queue: backup.syncQueue || [], remoteRecords: [...records.values()],
+    }).records,
+    warnings: normalized.warnings,
+  };
+}
+
 export function writeLegacyData(data) {
   for (const collection of COLLECTIONS) {
     writeStorage(

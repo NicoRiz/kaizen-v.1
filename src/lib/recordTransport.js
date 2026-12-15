@@ -43,20 +43,35 @@ export async function writeRecord(client, row, expectedVersion) {
     throw new Error("Versione attesa o proposta non valida");
   }
   const table = client.from("kaizen_records");
-  const query =
-    expectedVersion === 0
-      ? table.insert(row)
-      : table
-          .update({
-            data: row.data,
-            deleted_at: row.deleted_at,
-            version: row.version,
-          })
-          .eq("user_id", row.user_id)
-          .eq("collection", row.collection)
-          .eq("id", row.id)
-          .eq("version", expectedVersion);
-  const { data, error } = await query.select("id");
+  const update = (extra) =>
+    table
+      .update({
+        data: row.data,
+        deleted_at: row.deleted_at,
+        version: row.version,
+        ...extra,
+      })
+      .eq("user_id", row.user_id)
+      .eq("collection", row.collection)
+      .eq("id", row.id)
+      .eq("version", expectedVersion)
+      .select("id");
+
+  let result;
+  if (expectedVersion === 0) {
+    result = await table.insert(row).select("id");
+  } else {
+    result = await update({ expected_version: expectedVersion });
+    // Before the optional guard (or after rollback), keep the existing CAS.
+    // A real conflict or an uncertain network result never uses this fallback.
+    if (
+      result.error?.code === "PGRST204" &&
+      result.error.message?.includes("'expected_version' column of 'kaizen_records'")
+    ) {
+      result = await update({});
+    }
+  }
+  const { data, error } = result;
   if (error) throw error;
   if (data?.length !== 1) {
     const conflict = new Error("Versione cambiata: rileggere il record");

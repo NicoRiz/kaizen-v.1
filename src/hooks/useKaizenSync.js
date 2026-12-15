@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { COLLECTIONS, MIGRATION_VERSION } from "../lib/kaizenData.js";
 import { persistNextActionChange } from '../lib/nextActions.js';
 import {
-  SUPABASE_AUTH_STORAGE_KEY,
+  readCachedSupabaseSession,
   supabase,
   supabaseConfig,
 } from "../lib/supabaseClient.js";
@@ -29,6 +29,8 @@ import {
   normalizeLegacyData,
   normalizeSyncQueue,
   readLegacyData,
+  readUnassignedBackup,
+  recordsFromBackup,
   readDeviceSnapshots,
   readLatestLegacyBackup,
   readLatestDeviceSnapshot,
@@ -80,22 +82,6 @@ function readInitialLocalRecords() {
   }
 
   return recordsFromData(normalizeLegacyData(readLegacyData()).data);
-}
-
-function readCachedSupabaseSession() {
-  try {
-    const rawSession = window.localStorage.getItem(SUPABASE_AUTH_STORAGE_KEY);
-
-    if (!rawSession) {
-      return null;
-    }
-
-    const parsed = JSON.parse(rawSession);
-    const session = parsed?.currentSession || parsed?.session || parsed;
-    return session?.user?.id ? session : null;
-  } catch {
-    return null;
-  }
 }
 
 export function useKaizenSync({ onReplaceData }) {
@@ -157,6 +143,9 @@ export function useKaizenSync({ onReplaceData }) {
     };
   });
   const [authError, setAuthError] = useState("");
+  const [hasUnassignedBackup] = useState(() =>
+    Boolean(supabase && readUnassignedBackup(window.localStorage)),
+  );
   const recordsRef = useRef(readInitialLocalRecords());
   const queueRef = useRef(normalizeSyncQueue(readSyncQueue()));
   const hasBootstrappedRef = useRef(false);
@@ -1156,20 +1145,36 @@ export function useKaizenSync({ onReplaceData }) {
     };
   }
 
+  function exportUnassignedBackup() {
+    const backup = readUnassignedBackup(window.localStorage);
+    if (!backup) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], {
+      type: "application/json",
+    }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "kaizen-backup-legacy.json";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function importBackup(file) {
     const text = await file.text();
-    const parsed = JSON.parse(text);
-    if (parsed.owner && parsed.owner !== storageOwner) throw new Error("Backup di un altro account");
-    const backupData = parsed.data || parsed;
-    if (!COLLECTIONS.some(c => Object.hasOwn(backupData, c.name)) && !Array.isArray(parsed.syncCache?.records)) {
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
       throw new Error("Formato di backup sconosciuto");
     }
-    const normalized = normalizeLegacyData(backupData);
-    const baseRecords = parsed.syncCache?.records?.length
-      ? parsed.syncCache.records : recordsFromData(normalized.data);
-    const backupRecords = reconcileSyncRecords({
-      queue: parsed.syncQueue || [], remoteRecords: baseRecords,
-    }).records;
+    if (!parsed || typeof parsed !== "object") throw new Error("Formato di backup sconosciuto");
+    if (parsed.owner && parsed.owner !== storageOwner) throw new Error("Backup di un altro account");
+    const { records: backupRecords, warnings } = recordsFromBackup(parsed);
+    if (supabase) {
+      assertActive();
+      if (!parsed.owner && !window.confirm(
+        `Questo file non ha un proprietario registrato. Confermi che i dati appartengono a ${user.email || user.id}?`,
+      )) throw new Error("Import legacy annullato");
+    }
     if (backupRecords.some(r => !r?.id || !COLLECTIONS.some(c => c.name === r.collection))) {
       throw new Error("Record di backup non valido");
     }
@@ -1187,7 +1192,7 @@ export function useKaizenSync({ onReplaceData }) {
     return {
       conflictCount: merged.conflicts.length,
       importedCount: backupRecords.length,
-      warnings: normalized.warnings,
+      warnings,
     };
   }
 
@@ -1267,6 +1272,7 @@ export function useKaizenSync({ onReplaceData }) {
       canUseCloud,
       config: supabaseConfig,
       exportBackup,
+      exportUnassignedBackup: hasUnassignedBackup ? exportUnassignedBackup : null,
       exportLatestPreImportSnapshot,
       ignoreLocalForCloudImport,
       importBackup,
