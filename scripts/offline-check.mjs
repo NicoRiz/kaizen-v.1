@@ -58,6 +58,14 @@ function connect(wsUrl) {
   });
 }
 
+async function waitForProjectAction(page) {
+  const expandedDeadline = Date.now() + 5000;
+  while (!(await evaluate(page, "document.body.innerText.includes('Azione del progetto offline')"))) {
+    assert.ok(Date.now() < expandedDeadline, "Il progetto offline deve mostrare le azioni dopo l’apertura");
+    await wait(50);
+  }
+}
+
 async function connectPage(browser, url = "about:blank") {
   const target = await browser.send("Target.createTarget", { url });
   const targets = await waitForJson(`http://127.0.0.1:${PORT}/json/list`);
@@ -258,13 +266,7 @@ try {
       return Boolean(project);
     })()`,
   );
-  assert.equal(
-    await evaluate(
-      offline.page,
-      "document.body.innerText.includes('Azione del progetto offline')",
-    ),
-    true,
-  );
+  await waitForProjectAction(offline.page);
   await evaluate(
     offline.page,
     "document.querySelector('button[aria-label=\"Modifica Progetto offline\"]')?.click()",
@@ -309,13 +311,7 @@ try {
     `([...document.querySelectorAll('.project-toggle')]
       .find((button) => button.innerText.includes('Progetto offline')))?.click()`,
   );
-  assert.equal(
-    await evaluate(
-      offline.page,
-      "document.body.innerText.includes('Azione del progetto offline')",
-    ),
-    true,
-  );
+  await waitForProjectAction(offline.page);
   await evaluate(
     offline.page,
     "document.querySelector('button[aria-label=\"Modifica Progetto offline\"]')?.click()",

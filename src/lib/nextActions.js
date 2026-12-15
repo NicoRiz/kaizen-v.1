@@ -1,3 +1,4 @@
+import { getBrowserStorage } from "../utils/accountStorage.js";
 import { createScheduledCalendarItem } from './calendarScheduling.js';
 import { STORAGE_KEYS } from './kaizenData.js';
 
@@ -83,13 +84,16 @@ export function applyNextActionCommand(data, command, { id, timestamp }) {
   throw new Error('Operazione non disponibile.');
 }
 
-// Only the new menu operations opt into this coordinated local save. The
-// stable persistence path for all other features remains unchanged.
-export function persistNextActionChange(data, names, records, queue, storage = window.localStorage) {
+// Account storage commits the changed collections, cache and queue in one write.
+export function persistNextActionChange(data, names, records, queue, storage = getBrowserStorage()) {
   const entries = [...names.map(name => [STORAGE_KEYS[name], data[name]]),
     [STORAGE_KEYS.syncCache, { savedAt: new Date().toISOString(), records }], [STORAGE_KEYS.syncQueue, queue]];
   const written = [];
   try {
+    if (storage.commit) {
+      storage.commit(entries.map(([key, value]) => [key, JSON.stringify(value)]));
+      return true;
+    }
     for (const [key, value] of entries) {
       const serialized = JSON.stringify(value), previous = storage.getItem(key);
       if (previous === serialized) continue;

@@ -190,6 +190,10 @@ function extractOutputText(result) {
 }
 
 export default async function handler(request, response) {
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(request.headers?.host || "");
+  if (process.env.VERCEL_ENV !== "production" && (!local || process.env.VERCEL || process.env.VERCEL_ENV)) {
+    return sendJson(response, 503, { error: "Servizio offline in anteprima." });
+  }
   if (request.method !== "POST") {
     response.setHeader("Allow", "POST");
     return sendJson(response, 405, { error: "Metodo non consentito." });

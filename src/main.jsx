@@ -1,16 +1,74 @@
+import { readCachedSupabaseSession, supabase } from "./lib/supabaseClient.js";
+import { bindAccountStorage } from "./utils/accountStorage.js";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import "./styles.css";
 
-createRoot(document.getElementById("root")).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  </StrictMode>,
-);
+function renderApp() {
+  createRoot(document.getElementById("root")).render(
+    <StrictMode>
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    </StrictMode>,
+  );
+}
+
+// Hold the lock for the life of the document, including in-flight sync.
+// A waiting tab mounts from disk only after the previous document releases it.
+const root = document.getElementById("root");
+function showStartMessage(text) {
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  status.textContent = text;
+  root.replaceChildren(status);
+}
+
+if (navigator.locks) {
+  let started = false;
+  navigator.locks.request("kaizen:workspace-writer", async () => {
+    started = true;
+    root.replaceChildren();
+    if (supabase) await startAccount();
+    else renderApp();
+    await new Promise(() => {});
+  }).catch(() => showStartMessage("Kaizen non è riuscito ad aprire il profilo. Ricarica la pagina."));
+  setTimeout(() => {
+    if (!started) {
+      showStartMessage("Kaizen è aperto in un’altra scheda. Chiudila per continuare qui.");
+    }
+  }, 250);
+} else {
+  showStartMessage("Apri Kaizen su HTTPS con un browser che supporta Web Locks.");
+}
+
+async function startAccount() {
+  const cachedOwner = readCachedSupabaseSession()?.user?.id;
+  const result = navigator.onLine ? await supabase.auth.getSession() : null;
+  const candidate = result?.data.session?.user?.id || cachedOwner;
+  const marker = "kaizen:verified-owner";
+  let owner;
+  const verifiedHere = candidate && localStorage.getItem(marker) === candidate;
+  if (candidate && navigator.onLine && result?.data.session) {
+    const identity = await supabase.auth.getUser();
+    if (
+      identity.data.user?.id === candidate ||
+      (verifiedHere && identity.error?.name === "AuthRetryableFetchError")
+    ) owner = candidate;
+  } else if (verifiedHere && (!navigator.onLine || result?.error?.name === "AuthRetryableFetchError")) {
+    owner = candidate;
+  }
+  if (owner) localStorage.setItem(marker, owner);
+  else localStorage.removeItem(marker);
+  bindAccountStorage(owner || "signed-out", localStorage);
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === "INITIAL_SESSION") return;
+    if ((session?.user?.id || null) !== (owner || null)) location.reload();
+  });
+  renderApp();
+}
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   navigator.serviceWorker
