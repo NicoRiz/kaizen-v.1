@@ -2,7 +2,7 @@
 
 ## Contratto dati
 
-L’agente usa il client Supabase pubblico e un JWT utente ottenuto con il login ordinario. Verifica l’identità con auth.getUser(). Usa quell’UUID come user_id. La chiave pubblica da sola non autentica l’utente. Account e dispositivi conservano la versione letta insieme all’operazione. Il trasporto di riferimento è src/lib/recordTransport.js.
+L’agente usa il client Supabase pubblico e un JWT utente ottenuto con il login ordinario. Verifica l’identità con auth.getUser(). Per il writer proprietario, usa quell’UUID come user_id. L’accesso delegato di Doc usa le RPC descritte più avanti. La chiave pubblica da sola non autentica l’utente. Account e dispositivi conservano la versione letta insieme all’operazione. Il trasporto di riferimento è src/lib/recordTransport.js.
 
 - Per creare un ID stabile, INSERT con versione positiva. Un conflitto di unicità richiede una rilettura.
 - Per cambiare un record, UPDATE filtrato su user_id, collection, id e versione letta. La versione scritta deve superare quella attesa. Inviare anche expected_version con recordTransport.js e controllare la risposta con SELECT id. Prima della barriera proposta il trasporto ripiega sul CAS esistente se PostgREST indica che manca quella colonna. Zero righe significa rileggere e riconciliare.
@@ -29,7 +29,46 @@ node scripts/doc-lab.mjs --services
 
 Su un laboratorio isolato esistente impostare URL e chiave pubblica e lanciare direttamente l'ultimo comando. Il runner crea due identità sintetiche con registrazione ordinaria senza conferma e verifica il proprietario con un nuovo login e `auth.getUser()`. I JWT restano in memoria. Legge e rilegge ogni mutazione sui soli record di prova, compresi i tombstone. Il secondo account controlla l'isolamento RLS. Per calendarItems si modifica l'evento senza operazioni di completamento. `--services` aggiunge un evento Realtime via WebSocket e copia, rimozione e ripristino di un allegato sintetico. Il runner conserva i tombstone nel laboratorio fino alla sua rimozione. Con un laboratorio parziale si può omettere il flag o usare separatamente `--realtime` e `--storage`. L'accesso a un account ospitato richiede una verifica distinta.
 
-Il modello corrente lega record, stato sync e percorso allegati al solo `auth.uid()`. Un'identità dedicata a Doc ha un proprio insieme di record. Una delega revocabile a un sottoinsieme dei dati di Nicolò richiede un cambiamento approvato al modello di autorizzazione. Il proprietario dovrebbe autorizzare separatamente l'identità Doc, le operazioni e le due collezioni, con revoca e verifica RLS. Eventuali allegati, Journal e altre collezioni richiederebbero scope distinti. Per un account con uno spazio proprio basta autorizzare e attivare quell'utente tramite il normale flusso Auth. I dati del workspace di Nicolò richiedono la politica di delega prima dell'accesso. [Supabase Row Level Security](https://supabase.com/docs/guides/database/postgres/row-level-security)
+## Delega operativa di Doc
+
+Doc usa il terminale del proprio ambiente e Supabase Auth ordinaria. Le chiamate REST usano il JWT di Doc, emesso dall’app Auth del progetto e verificato tramite `auth.getUser()`. Il terminale chiede la password senza mostrarla, tiene la sessione in memoria per il singolo comando e usa la chiave pubblicabile che l’ambiente fornisce già. Il connettore Supabase con SQL eseguito come `postgres` non partecipa al percorso operativo. [Supabase Auth](https://supabase.com/docs/reference/javascript/auth-signinwithpassword)
+
+| Funzione in Kaizen | Record attuali | Accesso Doc |
+| --- | --- | --- |
+| Inbox | `inboxItems` | Lettura e scrittura |
+| Prossime azioni | `nextActions` e riferimenti a `projectActions` | Lettura e scrittura |
+| Calendario | `calendarItems` | Lettura e scrittura |
+| Progetti e obiettivi quantitativi | `projects` e `projectActions`, con obiettivo in `projects.data.targetValue` | Lettura e scrittura, avanzamento accumulato `currentValue` in sola lettura |
+| Abitudini | `habits` | Lettura e scrittura delle definizioni |
+| Note, Oneiros | `sectionNotes` con `data.section === "oneiros"` | Lettura e scrittura |
+| Archivio | `archiveItems` | Lettura e scrittura testuale con riferimenti esistenti preservati |
+| Journaling | `sectionNotes` con `data.section === "journal"`, più `notes` e `journalAnalyses` | Sola lettura |
+| Progressi | `habitLogs`, `areas` e i campi letti dai progetti | Sola lettura delle registrazioni, delle aree e dell’avanzamento accumulato |
+
+Ritmo e Avanzamento sono viste derivate. Le classificazioni Note e Journal valgono per la riga prima e dopo ogni mutazione. Le altre sezioni, lo stato sync, gli altri spazi e i binari restano fuori dal percorso di Doc. Le regole originarie continuano ad applicarsi agli account proprietari. [Supabase Row Level Security](https://supabase.com/docs/guides/database/postgres/row-level-security)
+
+### Consenso e prova locale
+
+1. Creare un account Auth separato. Ognuno verifica il proprio UUID con `node scripts/doc-access.mjs "$EMAIL" identity`. Il proprietario identifica e conferma l’UUID di Doc attraverso un canale concordato. Impostare `KAIZEN_API_URL` e `KAIZEN_PUBLIC_KEY` per il progetto scelto usando configurazione locale di fiducia.
+2. Con l’approvazione di attivazione, chi gestisce il database abbina una volta gli UUID verificati con una riga `public.kaizen_doc_access (doc_id, owner_id)` lasciando il valore iniziale `enabled = false`. L’account Doc dedicato non deve avere dati propri da preservare. L’abbinamento può essere preparato e provato con account sintetici in laboratorio.
+3. Il proprietario autenticato confronta gli UUID in `node scripts/doc-access.mjs "$OWNER_EMAIL" access`, poi conferma personalmente `node scripts/doc-access.mjs "$OWNER_EMAIL" grant "$OWNER_UUID" "$DOC_UUID" --confirm`. Per revocare usa lo stesso comando con `revoke`. La riga rimane disabilitata. Dopo la conferma la delega è revocata anche per i JWT già emessi. La revoca attende la fine delle scritture delegate già autorizzate.
+4. Dal **terminale di Doc**, applicare nel proprio laboratorio loopback prima la barriera CAS e poi `docs/proposals/kaizen-doc-access.sql` con `psql -v ON_ERROR_STOP=1 -f ...` collegato al database effimero. Il gateway deve servire GoTrue su `/auth/v1` e PostgREST su `/rest/v1`. Eseguire `node scripts/doc-activation-lab.mjs` con `KAIZEN_LAB_URL` e `KAIZEN_LAB_PUBLIC_KEY` configurati. Il runner crea tre identità sintetiche, stampa il solo SQL di abbinamento e attende la conferma del laboratorio. I successivi login, il consenso, le letture, le scritture e la revoca passano da Auth e REST. Aggiungere `--storage` con Storage effimero attivo. Dopo il test eliminare il laboratorio o revocare comunque la delega di prova se la prova si interrompe.
+
+Comandi operativi dalla macchina di Doc, dopo il consenso:
+
+```sh
+node scripts/doc-access.mjs "$DOC_EMAIL" list "$OWNER_UUID" nextActions
+node scripts/doc-access.mjs "$DOC_EMAIL" get "$OWNER_UUID" nextActions "$ID"
+node scripts/doc-access.mjs "$DOC_EMAIL" put "$OWNER_UUID" nextActions "$ID" "$VERSION" "$PAYLOAD_JSON"
+node scripts/doc-access.mjs "$DOC_EMAIL" complete "$OWNER_UUID" nextActions "$ID" "$VERSION"
+node scripts/doc-access.mjs "$DOC_EMAIL" delete "$OWNER_UUID" nextActions "$ID" "$VERSION"
+```
+
+`list` restituisce fino a 50 record ordinati per ID, compresi i tombstone. Passare l’ultimo ID per ottenere la pagina successiva. `put` usa un oggetto con l’ID e i campi del record e accetta la versione 0 per creare. Per aggiornare partire dal payload letto e mantenere i campi protetti. Ogni mutazione controlla la versione letta e usa la stessa barriera CAS del proprietario. Il conflitto richiede rilettura e riconciliazione. Una risposta incerta richiede una rilettura prima di ogni retry. `complete` scrive `completed`, `completedAt` e `updatedAt`; una prossima azione indipendente si elimina con tombstone e scollegamento atomico degli eventi. Su un’azione di progetto `delete` la nasconde da Prossime azioni come nell’app. Per una prossima azione con un riferimento in Prima o poi, o per un progetto con azioni collegate, interviene il proprietario dall’app. Le registrazioni di un’abitudine e le modifiche che richiedono il ricalcolo dei contributi passano dal proprietario.
+
+### Wake sintetico
+
+Il runner prova anche `node scripts/doc-access.mjs "$DOC_EMAIL" smoke-read "$OWNER_UUID" "$FIXTURE_ID"` come processo separato senza TTY. Il comando funziona solo sul loopback con un utente `@example.test` e una prossima azione sintetica attiva con ID `doc-activation-…` e titolo `Fixture attivazione Doc`. Esegue login, verifica identità e una sola lettura del record, quindi emette il solo esito. Per la prova su un wake separato, predisporre prima fixture e consenso nel laboratorio del Dot. Il wake deve poter raggiungere quel loopback e ricevere la password sintetica tramite una pipe privata e temporanea dallo stesso ambiente. Se manca una credenziale fornita in modo sicuro al processo del wake o il laboratorio non è raggiungibile da quel processo, il percorso verificabile resta il terminale su richiesta con login interattivo. La prova non richiede cambiamenti all’automazione GTD.
 
 ## Barriera database proposta
 
@@ -39,6 +78,9 @@ Gli script in `docs/proposals/` sono esterni alle migrazioni Supabase. Eseguire 
 repo=$PWD
 (cd "$lab" && supabase db query --local --file "$repo/docs/proposals/kaizen-record-write-guard.sql")
 node scripts/doc-lab.mjs --guard --services
+(cd "$lab" && supabase db query --local --file "$repo/docs/proposals/kaizen-doc-access.sql")
+node scripts/doc-activation-lab.mjs --storage
+(cd "$lab" && supabase db query --local --file "$repo/docs/proposals/kaizen-doc-access-rollback.sql")
 (cd "$lab" && supabase db query --local --file "$repo/docs/proposals/kaizen-record-write-guard-rollback.sql")
 node scripts/doc-lab.mjs
 (cd "$lab" && supabase stop --no-backup)
@@ -57,11 +99,13 @@ L'UPDATE conserva il filtro CAS e il trigger verifica che la versione dichiarata
 
 ## Ordine di rilascio e rollback
 
-1. Verificare la PR nell'anteprima protetta offline. Verificare Auth, Storage, Realtime e sync in un laboratorio separato. Acquisire e verificare i backup.
-2. Chiudere **tutte** le vecchie schede e finestre PWA dopo aver esportato. Su PC riaprire lo stesso URL e profilo in rete, ricaricare e verificare che il service worker della build nuova sia attivo e che la coda sia confermata. Su Android Chrome chiudere sia la PWA sia le schede dell'origine, riaprire dallo stesso profilo e ricaricare con rete. Se si usa iOS, riaprire la web app dallo stesso profilo e verificare analogamente con il browser e l'installazione in uso. Conservare i dati del sito. Ripetere avvio offline, una scrittura sintetica e riconnessione nel laboratorio. La scheda che attende il controllo può proseguire appena si chiude quella attiva.
-3. Gli agenti e tutti i writer devono usare il nuovo trasporto. Sospendere i writer prima di applicare la barriera in un'eventuale finestra DDL autorizzata. Provare compatibilità e rollback in laboratorio. Convalidare scrittura, conflitto, rilettura e code prima di autorizzare eventuali accessi aggiuntivi. Vecchie schede non aggiornate non partecipano al lock Web Locks.
-4. In caso di errore sospendere scritture e preservare export, profili, code e binari. Se l'errore è nel DDL usare il rollback separato durante la finestra autorizzata e attendere il reload dello schema. Tornare a un client compatibile con i dati e le code già migrate. Prima di tornare a una PWA precedente priva di partizionamento, riconciliare ed esportare gli stati account della versione nuova: il client vecchio non li legge. Riaprire e verificare un ripristino isolato prima di qualunque intervento su dati reali.
-5. **GO** con backup verificati per ogni dispositivo, coda attribuita e confermata, hash degli allegati concordanti, Realtime attivo, profilo precedente recuperato correttamente e scrittori tutti compatibili con la barriera. **NO-GO** con un dispositivo non verificato, un proprietario incerto, oggetti mancanti, coda irrisolta, vecchi writer attivi o rollback non provato.
+1. Prima del rilascio, esportare e verificare backup, code e snapshot separati di **PC e Android**. Completare il manifest dei binari, verificare gli hash e provare il ripristino come sopra. Su un **telefono fisico** aprire l’anteprima separata in Chrome con dati sintetici. Esercitare caricamento, operazione locale, reload offline e riavvio. Per la prova Auth e sync usare solo un backend effimero con profili di prova. Lasciare installazione, origine e dati della PWA originale intatti durante lo smoke.
+2. Registrare quattro approvazioni distinte: **merge**, **deploy**, **DDL**, **attivazione accesso**. Verificare PR, SHA e configurazione Vercel prima del merge. Se il merge scatena un deploy automatico di produzione, servono entrambe le prime due approvazioni prima del merge. Se il deploy è indipendente, eseguire merge dopo la sua approvazione, poi promuovere il commit verificato dopo l’approvazione deploy. Controllare build, origine e service worker del commit rilasciato.
+3. Dopo il deploy e a scritture sospese, aggiornare PC e Android nello stesso profilo e sulla stessa origine. Chiudere tutte le vecchie schede e finestre, inclusa la PWA, poi riaprire in rete e verificare che la nuova build controlli la pagina. Conservare dati del sito, profili e code. Riconciliare ciascuna coda, verificare conferme server, riapertura offline e Realtime. Anche agenti e altri writer devono usare il trasporto compatibile.
+4. Con tutti i writer compatibili, e solo dopo approvazione **DDL**, sospenderli durante la finestra. Applicare in ordine barriera CAS e proposta di accesso, entrambe fuori dalle migrazioni automatiche. Attendere il reload dello schema. Verificare scrittura, conflitto, coda, policy del proprietario e accesso Doc negato. L’accesso resta disabilitato durante la validazione.
+5. L’**attivazione accesso** è l’ultimo passo, dopo validazione e approvazione dedicata. Il database abbina gli UUID confermati e il proprietario concede l’accesso dalla propria sessione. Registrare esito e identità, verificare lo scope e tenere disponibile il comando di revoca.
+6. In caso di errore revocare l’eventuale accesso, fermare i writer e preservare backup, binari, stato e code. In una finestra DDL autorizzata rimuovere prima l’API delegata con `kaizen-doc-access-rollback.sql`, poi l’eventuale barriera col suo rollback. Attendere il reload e riconciliare le code con il client compatibile. Prima di ripristinare un client senza partizionamento, esportare gli stati account della versione nuova. Verificare un ripristino isolato prima di interventi su dati reali.
+7. **GO** con backup PC e Android ripristinabili, binari verificati, smoke fisico riuscito, code attribuite e confermate, writer compatibili e rollback provato. Fermare il rilascio se manca uno di questi riscontri o l’approvazione della fase.
 
 ## Ripetere TEST 003
 

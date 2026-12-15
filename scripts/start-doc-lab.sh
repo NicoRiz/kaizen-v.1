@@ -4,8 +4,8 @@ set -eu
 umask 077
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 lab=$(mktemp -d "${TMPDIR:-/tmp}/kaizen-doc.XXXXXX")
-mkdir "$lab/supabase"
-cp "$repo"/supabase/migrations/*.sql "$lab/supabase/"
+mkdir -p "$lab/supabase/migrations"
+cp "$repo"/supabase/migrations/*.sql "$lab/supabase/migrations/"
 cat >"$lab/supabase/config.toml" <<CONFIG
 project_id = "$(basename "$lab" | tr '[:upper:]' '[:lower:]' | tr . -)"
 [api]
