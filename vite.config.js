@@ -20,7 +20,13 @@ function kaizenPwa() {
         ...generatedFiles,
       ];
       const uniquePrecacheFiles = [...new Set(precacheFiles)];
+      const template = readFileSync(
+        new URL("./src/kaizen-sw.js", import.meta.url),
+        "utf8",
+      );
       const fingerprint = createHash("sha256")
+        .update(template)
+        .update("\0")
         .update(
           Object.values(bundle)
             .map((output) =>
@@ -32,10 +38,6 @@ function kaizenPwa() {
         )
         .digest("hex")
         .slice(0, 12);
-      const template = readFileSync(
-        new URL("./src/kaizen-sw.js", import.meta.url),
-        "utf8",
-      );
       const source = template
         .replace("__KAIZEN_CACHE_VERSION__", fingerprint)
         .replace("__KAIZEN_PRECACHE_MANIFEST__", JSON.stringify(uniquePrecacheFiles));
