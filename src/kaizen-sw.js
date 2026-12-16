@@ -74,10 +74,8 @@ self.addEventListener("fetch", (event) => {
         try {
           const response = await fetch(request);
 
-          if (response.ok) {
-            await cache.put(indexUrl, response.clone());
-          }
-
+          // Keep the installed HTML matched to this worker's precached assets.
+          // A newer page seen online may not have installed all of its assets yet.
           return response;
         } catch {
           const fallback =
