@@ -5,6 +5,7 @@ import {
   daysAgoLabel,
   formatNumber,
 } from "../lib/habits.js";
+import { projectAreaIds } from "../lib/projects.js";
 import BottomNav from "./BottomNav.jsx";
 import { AreaBadge, ProjectProgress } from "./ProgressUi.jsx";
 
@@ -46,7 +47,7 @@ function AreaModal({ area, onClose, onSubmit }) {
 
 function AreaDashboard({ area, habits, logs, nextActions, onBack, onEdit, projectActions, projects, today }) {
   const areaHabits = habits.filter((habit) => habit.areaId === area.id && habit.status !== "archived");
-  const areaProjects = projects.filter((project) => project.areaId === area.id && project.status !== "someday");
+  const areaProjects = projects.filter((project) => project.status !== "someday" && projectAreaIds(project).includes(area.id));
   const projectIds = new Set(areaProjects.map((project) => project.id));
   const areaActions = [
     ...nextActions.filter((action) => action.areaId === area.id && !action.completed),

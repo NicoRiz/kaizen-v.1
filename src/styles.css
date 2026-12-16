@@ -1291,6 +1291,15 @@ h2 {
   padding: 0 12px 12px;
 }
 
+.project-order-button {
+  justify-self: start;
+}
+
+.project-order-button[aria-pressed="true"] {
+  border-color: #741b34;
+  color: #741b34;
+}
+
 .compact-empty {
   padding: 12px;
 }
@@ -1416,6 +1425,12 @@ h2 {
   display: grid;
   gap: 6px;
   padding: 0 14px 12px;
+}
+
+.project-area-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .today-habit-list,
@@ -2204,6 +2219,25 @@ h2 {
   font-size: 0.78rem;
   font-weight: 650;
   line-height: 1.35;
+}
+
+.task-form .project-area-option {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+.task-form .project-area-option input {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  padding: 0;
+  accent-color: #741b34;
+}
+
+.task-form .project-area-option input:focus-visible {
+  outline: 2px solid #741b34;
+  outline-offset: 2px;
 }
 
 .weekday-grid {

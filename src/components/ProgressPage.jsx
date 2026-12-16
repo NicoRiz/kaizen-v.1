@@ -5,6 +5,7 @@ import {
   formatNumber,
   periodRange,
 } from "../lib/habits.js";
+import { projectAreaIds } from "../lib/projects.js";
 import { dateKey } from "../utils/date.js";
 import BottomNav from "./BottomNav.jsx";
 import HomeSectionNav from "./HomeSectionNav.jsx";
@@ -95,9 +96,23 @@ function RhythmView({ areas, habits, logs, today }) {
 
 function AdvancementView({ areas, projects }) {
   const [areaFilter, setAreaFilter] = useState("all");
-  const quantitativeProjects = projects.filter((project) => project.progressTracking === "quantitative" && project.status !== "someday" && (areaFilter === "all" || project.areaId === areaFilter));
-  const grouped = areas.map((area) => ({ area, projects: quantitativeProjects.filter((project) => project.areaId === area.id) })).filter((group) => group.projects.length > 0);
-  const unassigned = quantitativeProjects.filter((project) => !areas.some((area) => area.id === project.areaId));
+  const availableAreaIds = new Set(areas.map((area) => area.id));
+  const quantitativeProjects = projects
+    .filter((project) => project.progressTracking === "quantitative" && project.status !== "someday")
+    .map((project) => {
+      const areaIds = projectAreaIds(project);
+      // In the unfiltered overview each project gets one card under its first available area.
+      const groupId = areaFilter === "all"
+        ? areaIds.find((id) => availableAreaIds.has(id))
+        : areaIds.find((id) => id === areaFilter);
+      return { project, groupId };
+    })
+    .filter(({ groupId }) => areaFilter === "all" || groupId);
+  const grouped = areas.map((area) => ({
+    area,
+    projects: quantitativeProjects.filter(({ groupId }) => groupId === area.id).map(({ project }) => project),
+  })).filter((group) => group.projects.length > 0);
+  const unassigned = quantitativeProjects.filter(({ groupId }) => !groupId).map(({ project }) => project);
 
   return (
     <div className="progress-view">
