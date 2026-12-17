@@ -841,17 +841,6 @@ export default function App() {
     );
   }
 
-  function reverseProjectActions(projectId) {
-    const timestamp = nowIso();
-    updateCollection("projects", (currentProjects) =>
-      currentProjects.map((project) =>
-        project.id === projectId
-          ? { ...project, actionsReversed: !project.actionsReversed, updatedAt: timestamp }
-          : project,
-      ),
-    );
-  }
-
   function createDetailedProject(projectInput, actions = []) {
     const timestamp = nowIso();
     const title = projectInput.title.trim();
@@ -902,13 +891,15 @@ export default function App() {
     updateProject({ ...projectInput, status: "active", movedAt: nowIso() }, actionsInput);
   }
 
-  function saveProjectActions(projectId, actions) {
+  function toggleProjectAction(projectId, actionId) {
     const timestamp = nowIso();
-
-    updateCollection("projectActions", (currentActions) => [
-      ...currentActions.filter((action) => action.projectId !== projectId),
-      ...normalizeProjectActions(projectId, actions, timestamp),
-    ]);
+    updateCollection("projectActions", (currentActions) =>
+      currentActions.map((action) => {
+        if (action.projectId !== projectId || action.id !== actionId) return action;
+        const completed = !action.completed;
+        return { ...action, completed, completedAt: completed ? timestamp : null, updatedAt: timestamp };
+      }),
+    );
   }
 
   function saveWaitingFor(itemInput) {
@@ -1161,8 +1152,7 @@ export default function App() {
           onDeleteWaitingFor={deleteWaitingFor}
           onNavigate={navigate}
           onSaveArchiveItem={saveArchiveItem}
-          onSaveProjectActions={saveProjectActions}
-          onReverseProjectActions={reverseProjectActions}
+          onToggleProjectAction={toggleProjectAction}
           onScheduleTask={scheduleTaskInCalendar}
           onSaveSomedayMaybe={saveSomedayMaybe}
           onSaveWaitingFor={saveWaitingFor}

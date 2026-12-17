@@ -84,7 +84,7 @@ async function check(browser, viewport, isMobile) {
     const savedProject = async () => (await read("projects")).find((project) => project.id === "p");
     const card = page.locator(".project-card").filter({ has: page.getByRole("button", { name: "Progetto legacy", exact: true }) });
     const open = () => card.getByRole("button", { name: "Progetto legacy", exact: true }).click();
-    const reverse = card.getByRole("button", { name: "Inverti ordine", exact: true });
+    const checkAction = (title) => card.locator(".task-item").filter({ hasText: title }).getByRole("checkbox");
     const titles = () => card.locator(".task-list .task-content strong").allTextContents();
     const edit = () => card.getByRole("button", { name: "Modifica Progetto legacy", exact: true }).click();
     const modal = page.getByRole("dialog");
@@ -96,35 +96,34 @@ async function check(browser, viewport, isMobile) {
     await gtd();
     await open();
     const original = ["Prima", "Seconda", "Terza"];
-    const reversed = [...original].reverse();
-    assert.deepEqual(await titles(), original);
-    const actionRecords = await read("projectActions");
+    const grouped = ["Seconda", "Terza", "Prima"];
     const calendarRecords = await read("calendarItems");
     const habitRecords = await read("habits");
-    await reverse.click();
-    assert.deepEqual(await titles(), reversed);
-    const queue = await read("syncQueue");
-    assert.deepEqual(queue.map(({ collection, recordId }) => [collection, recordId]), [["projects", "p"]]);
-    assert.equal(queue[0].expectedVersion, 1);
-    assert.equal(queue[0].record.data.actionsReversed, true);
-    await reverse.click();
-    assert.deepEqual(await titles(), original);
-    assert.equal((await savedProject()).actionsReversed, false);
-    await reverse.click();
+    assert.deepEqual(await titles(), grouped);
+    assert.equal(await card.getByRole("button", { name: "Inverti ordine", exact: true }).count(), 0);
 
     await context.setOffline(true);
+    await checkAction("Seconda").check();
+    assert.deepEqual(await titles(), ["Terza", "Prima", "Seconda"]);
+    const actionRecords = await read("projectActions");
+    assert.deepEqual(actionRecords.map(({ id, order }) => [id, order]), fixture.projectActions.map(({ id, order }) => [id, order]));
+    const queue = await read("syncQueue");
+    assert.deepEqual(queue.map(({ collection, recordId }) => [collection, recordId]), [["projectActions", "second"]]);
+
     await page.reload();
     await page.getByRole("heading", { name: "GTD", exact: true }).waitFor();
     await open();
-    assert.equal(await reverse.getAttribute("aria-pressed"), "true");
-    assert.deepEqual(await titles(), reversed);
+    assert.deepEqual(await titles(), ["Terza", "Prima", "Seconda"]);
+    await checkAction("Seconda").uncheck();
+    assert.deepEqual(await titles(), grouped);
+    const reopenedRecords = await read("projectActions");
     assert.equal(await bounds(), true);
 
     await edit();
     assert.equal(await modal.getByRole("checkbox", { name: "Area A", exact: true }).isChecked(), true);
     await modal.getByRole("checkbox", { name: "Area B", exact: true }).check();
     assert.equal(await modal.getByLabel("Area primaria").inputValue(), "a");
-    assert.deepEqual(await modal.getByRole("textbox", { name: "Titolo azione" }).evaluateAll((inputs) => inputs.map((input) => input.value)), reversed);
+    assert.deepEqual(await modal.getByRole("textbox", { name: "Titolo azione" }).evaluateAll((inputs) => inputs.map((input) => input.value)), original);
     assert.equal(await bounds(), true);
     await save();
     assert.deepEqual(await card.locator(".area-badge").allTextContents(), ["Area A", "Area B"]);
@@ -133,7 +132,7 @@ async function check(browser, viewport, isMobile) {
 
     await page.reload();
     await open();
-    assert.deepEqual(await titles(), reversed);
+    assert.deepEqual(await titles(), grouped);
     assert.deepEqual(await card.locator(".area-badge").allTextContents(), ["Area A", "Area B"]);
 
     await home();
@@ -172,12 +171,12 @@ async function check(browser, viewport, isMobile) {
     await save();
     assert.equal((await savedProject()).areaId, null);
 
-    assert.deepEqual(await read("projectActions"), actionRecords);
+    assert.deepEqual(await read("projectActions"), reopenedRecords);
     assert.deepEqual(await read("calendarItems"), calendarRecords);
     assert.deepEqual(await read("habits"), habitRecords);
     assert.equal((await savedProject()).currentValue, 3);
     assert.deepEqual((await read("projects")).find(({ id }) => id === "other"), fixture.projects[1]);
-    assert.deepEqual((await read("syncQueue")).map(({ collection, recordId }) => [collection, recordId]), [["projects", "p"]]);
+    assert.deepEqual((await read("syncQueue")).map(({ collection, recordId }) => [collection, recordId]).sort(), [["projectActions", "second"], ["projects", "p"]]);
 
     await page.getByRole("button", { name: "Nuovo Project" }).click();
     await modal.getByLabel("Titolo progetto").fill("Nuovo progetto di prova");
@@ -201,8 +200,8 @@ async function check(browser, viewport, isMobile) {
     await save();
     await open();
     assert.deepEqual(await titles(), ["Seconda", "Terza", "Prima"]);
-    await reverse.click();
-    assert.deepEqual(await titles(), ["Prima", "Terza", "Seconda"]);
+    await checkAction("Seconda").check();
+    assert.deepEqual(await titles(), ["Terza", "Seconda", "Prima"]);
 
     assert.deepEqual(errors, []);
     assert.deepEqual(nonlocalRequests, []);

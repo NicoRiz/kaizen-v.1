@@ -1291,15 +1291,6 @@ h2 {
   padding: 0 12px 12px;
 }
 
-.project-order-button {
-  justify-self: start;
-}
-
-.project-order-button[aria-pressed="true"] {
-  border-color: #741b34;
-  color: #741b34;
-}
-
 .compact-empty {
   padding: 12px;
 }

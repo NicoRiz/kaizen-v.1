@@ -131,9 +131,7 @@ function ProjectModal({
   const [progressUnit, setProgressUnit] = useState(project.progressUnit || "");
   const [currentValue, setCurrentValue] = useState(project.currentValue ?? 0);
   const [targetValue, setTargetValue] = useState(project.targetValue ?? "");
-  const [initialActions] = useState(() =>
-    project.actionsReversed ? [...actions].reverse() : actions,
-  );
+  const [initialActions] = useState(() => actions);
   const [draftActions, setDraftActions] = useState(initialActions);
   const [draggedActionIndex, setDraggedActionIndex] = useState(null);
   const areaOptions = [
@@ -156,7 +154,7 @@ function ProjectModal({
         cleanActions.every((action, index) => action === initialActions[index])) {
       return undefined;
     }
-    return project.actionsReversed ? cleanActions.reverse() : cleanActions;
+    return cleanActions;
   }
 
   function addAction() {
@@ -464,8 +462,7 @@ function ProjectsTab({
   onCreateProject,
   onDeleteProject,
   onMoveProject,
-  onReverseProjectActions,
-  onSaveProjectActions,
+  onToggleProjectAction,
   onUpdateProject,
   onScheduleTask,
   projectActions,
@@ -508,7 +505,10 @@ function ProjectsTab({
         <ul className="project-list">
           {projects.map((project) => {
             const actions = orderedProjectActions(projectActions, project.id);
-            const displayedActions = project.actionsReversed ? [...actions].reverse() : actions;
+            const displayedActions = [
+              ...actions.filter((action) => !action.completed),
+              ...actions.filter((action) => action.completed),
+            ];
             const projectAreas = projectAreaIds(project)
               .map((id) => areas.find((area) => area.id === id))
               .filter(Boolean);
@@ -551,16 +551,6 @@ function ProjectsTab({
 
                 {isExpanded && (
                   <div className="project-actions">
-                    {actions.length > 1 && (
-                      <button
-                        aria-pressed={Boolean(project.actionsReversed)}
-                        className="secondary-button compact-button project-order-button"
-                        onClick={() => onReverseProjectActions(project.id)}
-                        type="button"
-                      >
-                        Inverti ordine
-                      </button>
-                    )}
                     {actions.length === 0 ? (
                       <p className="empty-state compact-empty">Nessuna azione.</p>
                     ) : (
@@ -575,19 +565,7 @@ function ProjectsTab({
                             <label className="task-check">
                               <input
                                 checked={action.completed}
-                                onChange={() =>
-                                  onSaveProjectActions(
-                                    project.id,
-                                    actions.map((currentAction) =>
-                                      currentAction.id === action.id
-                                        ? {
-                                            ...currentAction,
-                                            completed: !currentAction.completed,
-                                          }
-                                        : currentAction,
-                                    ),
-                                  )
-                                }
+                                onChange={() => onToggleProjectAction(project.id, action.id)}
                                 type="checkbox"
                               />
                               <span />
@@ -758,9 +736,8 @@ export default function GtdPage({
   onDeleteSomedayMaybe,
   onDeleteWaitingFor,
   onNavigate,
-  onReverseProjectActions,
   onSaveArchiveItem,
-  onSaveProjectActions,
+  onToggleProjectAction,
   onSaveSomedayMaybe,
   onSaveWaitingFor,
   onScheduleTask,
@@ -806,8 +783,7 @@ export default function GtdPage({
               onDeleteProject={onDeleteProject}
               moveLabel="Sposta in Prima o poi / Forse"
               onMoveProject={onMoveProjectToSomedayMaybe}
-              onReverseProjectActions={onReverseProjectActions}
-              onSaveProjectActions={onSaveProjectActions}
+              onToggleProjectAction={onToggleProjectAction}
               onUpdateProject={onUpdateProject}
               onScheduleTask={onScheduleTask}
               projectActions={projectActions}
@@ -835,8 +811,7 @@ export default function GtdPage({
                 moveLabel="Sposta in Progetti"
                 onDeleteProject={onDeleteProject}
                 onMoveProject={onMoveProjectToProjects}
-                onReverseProjectActions={onReverseProjectActions}
-                onSaveProjectActions={onSaveProjectActions}
+                onToggleProjectAction={onToggleProjectAction}
                 onUpdateProject={onUpdateProject}
                 onScheduleTask={onScheduleTask}
                 projectActions={projectActions}
