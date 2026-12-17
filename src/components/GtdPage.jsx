@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { orderedProjectActions, projectAreaIds } from "../lib/projects.js";
 import BottomNav from "./BottomNav.jsx";
 import ScheduleTaskModal from "./ScheduleTaskModal.jsx";
 import { AreaBadge, ProjectProgress } from "./ProgressUi.jsx";
@@ -119,22 +120,42 @@ function ProjectModal({
   onCreateProject,
   onDeleteProject,
   onMoveProject,
-  onSaveActions,
   onUpdateProject,
   project,
 }) {
   const [title, setTitle] = useState(project.title);
-  const [areaId, setAreaId] = useState(project.areaId || "");
+  const [areaIds, setAreaIds] = useState(() => projectAreaIds(project));
   const [progressTracking, setProgressTracking] = useState(
     project.progressTracking || "none",
   );
   const [progressUnit, setProgressUnit] = useState(project.progressUnit || "");
   const [currentValue, setCurrentValue] = useState(project.currentValue ?? 0);
   const [targetValue, setTargetValue] = useState(project.targetValue ?? "");
-  const [draftActions, setDraftActions] = useState(
-    actions.map((action) => ({ ...action })),
-  );
+  const [initialActions] = useState(() => actions);
+  const [draftActions, setDraftActions] = useState(initialActions);
   const [draggedActionIndex, setDraggedActionIndex] = useState(null);
+  const areaOptions = [
+    ...areas.filter((area) => area.status !== "archived" || areaIds.includes(area.id)),
+    ...areaIds.filter((id) => !areas.some((area) => area.id === id)).map((id) => ({
+      id,
+      name: "Area non disponibile",
+    })),
+  ];
+
+  function toggleArea(id, selected) {
+    setAreaIds((ids) => selected ? [...ids, id] : ids.filter((areaId) => areaId !== id));
+  }
+
+  function actionsToSave() {
+    if (draftActions === initialActions) return undefined;
+
+    const cleanActions = draftActions.filter((action) => action.title.trim());
+    if (cleanActions.length === initialActions.length &&
+        cleanActions.every((action, index) => action === initialActions[index])) {
+      return undefined;
+    }
+    return cleanActions;
+  }
 
   function addAction() {
     setDraftActions((currentActions) => [
@@ -208,19 +229,19 @@ function ProjectModal({
     }
 
     const projectInput = {
-      ...project,
+      id: project.id,
       title,
-      areaId: areaId || null,
+      areaId: areaIds[0] || null,
+      additionalAreaIds: areaIds.slice(1),
       progressTracking,
       progressUnit: progressTracking === "quantitative" ? progressUnit.trim() : null,
       currentValue: progressTracking === "quantitative" ? Number(currentValue) || 0 : null,
       targetValue: progressTracking === "quantitative" ? Number(targetValue) || 0 : null,
     };
-    const cleanActions = draftActions.filter((action) => action.title.trim());
+    const cleanActions = actionsToSave();
 
     if (project.id) {
-      onUpdateProject(projectInput);
-      onSaveActions(project.id, cleanActions);
+      onUpdateProject(projectInput, cleanActions);
     } else {
       onCreateProject(projectInput, cleanActions);
     }
@@ -261,16 +282,37 @@ function ProjectModal({
             />
           </label>
 
+          <fieldset>
+            <legend>Aree del progetto</legend>
+            {areaOptions.length === 0 && <p>Nessuna Area disponibile.</p>}
+            {areaOptions.map((area) => (
+              <label className="project-area-option" key={area.id}>
+                <input
+                  checked={areaIds.includes(area.id)}
+                  onChange={(event) => toggleArea(area.id, event.target.checked)}
+                  type="checkbox"
+                />
+                {area.name}{area.status === "archived" ? " (archiviata)" : ""}
+              </label>
+            ))}
+            {areaIds.length > 1 && (
+              <label>
+                Area primaria
+                <select
+                  onChange={(event) => {
+                    const primaryId = event.target.value;
+                    setAreaIds((ids) => [primaryId, ...ids.filter((id) => id !== primaryId)]);
+                  }}
+                  value={areaIds[0]}
+                >
+                  {areaOptions.filter((area) => areaIds.includes(area.id)).map((area) => (
+                    <option key={area.id} value={area.id}>{area.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </fieldset>
           <div className="form-grid">
-            <label>
-              Area opzionale
-              <select onChange={(event) => setAreaId(event.target.value)} value={areaId}>
-                <option value="">Senza Area</option>
-                {areas.filter((area) => area.status !== "archived").map((area) => (
-                  <option key={area.id} value={area.id}>{area.name}</option>
-                ))}
-              </select>
-            </label>
             <label>
               Avanzamento
               <select onChange={(event) => setProgressTracking(event.target.value)} value={progressTracking}>
@@ -381,8 +423,8 @@ function ProjectModal({
                 className="secondary-button"
                 onClick={() => {
                   onMoveProject(
-                    { ...project, title },
-                    draftActions.filter((action) => action.title.trim()),
+                    { id: project.id, title },
+                    actionsToSave(),
                   );
                   onClose();
                 }}
@@ -420,7 +462,7 @@ function ProjectsTab({
   onCreateProject,
   onDeleteProject,
   onMoveProject,
-  onSaveProjectActions,
+  onToggleProjectAction,
   onUpdateProject,
   onScheduleTask,
   projectActions,
@@ -462,9 +504,14 @@ function ProjectsTab({
       ) : (
         <ul className="project-list">
           {projects.map((project) => {
-            const actions = projectActions
-              .filter((action) => action.projectId === project.id)
-              .sort((left, right) => (left.order || 0) - (right.order || 0));
+            const actions = orderedProjectActions(projectActions, project.id);
+            const displayedActions = [
+              ...actions.filter((action) => !action.completed),
+              ...actions.filter((action) => action.completed),
+            ];
+            const projectAreas = projectAreaIds(project)
+              .map((id) => areas.find((area) => area.id === id))
+              .filter(Boolean);
             const isExpanded = expandedProjectIds.includes(project.id);
 
             return (
@@ -490,9 +537,13 @@ function ProjectsTab({
                 </div>
 
                 <div className="project-card-meta">
-                  <AreaBadge area={areas.find((area) => area.id === project.areaId)} subtle />
+                  {projectAreas.length > 0 && (
+                    <div className="project-area-badges">
+                      {projectAreas.map((area) => <AreaBadge area={area} key={area.id} subtle />)}
+                    </div>
+                  )}
                   <ProjectProgress
-                    area={areas.find((area) => area.id === project.areaId)}
+                    area={projectAreas[0]}
                     compact
                     project={project}
                   />
@@ -504,7 +555,7 @@ function ProjectsTab({
                       <p className="empty-state compact-empty">Nessuna azione.</p>
                     ) : (
                       <ul className="task-list">
-                        {actions.map((action) => (
+                        {displayedActions.map((action) => (
                           <li
                             className={`task-item ${
                               action.completed ? "is-completed" : ""
@@ -514,19 +565,7 @@ function ProjectsTab({
                             <label className="task-check">
                               <input
                                 checked={action.completed}
-                                onChange={() =>
-                                  onSaveProjectActions(
-                                    project.id,
-                                    actions.map((currentAction) =>
-                                      currentAction.id === action.id
-                                        ? {
-                                            ...currentAction,
-                                            completed: !currentAction.completed,
-                                          }
-                                        : currentAction,
-                                    ),
-                                  )
-                                }
+                                onChange={() => onToggleProjectAction(project.id, action.id)}
                                 type="checkbox"
                               />
                               <span />
@@ -566,15 +605,12 @@ function ProjectsTab({
       {editingProject && (
         <ProjectModal
           areas={areas}
-          actions={projectActions
-            .filter((action) => action.projectId === editingProject.id)
-            .sort((left, right) => (left.order || 0) - (right.order || 0))}
+          actions={orderedProjectActions(projectActions, editingProject.id)}
           onClose={() => setEditingProject(null)}
           onCreateProject={onCreateProject}
           moveLabel={moveLabel}
           onDeleteProject={onDeleteProject}
           onMoveProject={onMoveProject}
-          onSaveActions={onSaveProjectActions}
           onUpdateProject={onUpdateProject}
           project={editingProject}
         />
@@ -701,7 +737,7 @@ export default function GtdPage({
   onDeleteWaitingFor,
   onNavigate,
   onSaveArchiveItem,
-  onSaveProjectActions,
+  onToggleProjectAction,
   onSaveSomedayMaybe,
   onSaveWaitingFor,
   onScheduleTask,
@@ -747,7 +783,7 @@ export default function GtdPage({
               onDeleteProject={onDeleteProject}
               moveLabel="Sposta in Prima o poi / Forse"
               onMoveProject={onMoveProjectToSomedayMaybe}
-              onSaveProjectActions={onSaveProjectActions}
+              onToggleProjectAction={onToggleProjectAction}
               onUpdateProject={onUpdateProject}
               onScheduleTask={onScheduleTask}
               projectActions={projectActions}
@@ -775,7 +811,7 @@ export default function GtdPage({
                 moveLabel="Sposta in Progetti"
                 onDeleteProject={onDeleteProject}
                 onMoveProject={onMoveProjectToProjects}
-                onSaveProjectActions={onSaveProjectActions}
+                onToggleProjectAction={onToggleProjectAction}
                 onUpdateProject={onUpdateProject}
                 onScheduleTask={onScheduleTask}
                 projectActions={projectActions}

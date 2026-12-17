@@ -803,21 +803,33 @@ export default function App() {
     );
   }
 
-  function updateProject(projectInput) {
+  function updateProject(projectInput, actionsInput) {
     const timestamp = nowIso();
+    const collectionNames = actionsInput ? ["projects", "projectActions"] : ["projects"];
 
-    updateCollection("projects", (currentProjects) =>
-      currentProjects.map((project) =>
-        project.id === projectInput.id
-          ? {
-              ...project,
-              ...projectInput,
-              title: projectInput.title.trim(),
-              updatedAt: timestamp,
-            }
-          : project,
-      ),
-    );
+    updateCollections(collectionNames, (currentData) => {
+      if (!currentData.projects.some((project) => project.id === projectInput.id)) {
+        return currentData;
+      }
+
+      return {
+        ...currentData,
+        projects: currentData.projects.map((project) =>
+          project.id === projectInput.id
+            ? {
+                ...project,
+                ...projectInput,
+                title: projectInput.title.trim(),
+                updatedAt: timestamp,
+              }
+            : project,
+        ),
+        projectActions: actionsInput ? [
+          ...currentData.projectActions.filter((action) => action.projectId !== projectInput.id),
+          ...normalizeProjectActions(projectInput.id, actionsInput, timestamp),
+        ] : currentData.projectActions,
+      };
+    });
   }
 
   function deleteProject(projectId) {
@@ -838,6 +850,7 @@ export default function App() {
       id: projectId,
       title,
       areaId: projectInput.areaId || null,
+      additionalAreaIds: projectInput.additionalAreaIds,
       progressTracking: projectInput.progressTracking || "none",
       progressUnit:
         projectInput.progressTracking === "quantitative"
@@ -871,65 +884,22 @@ export default function App() {
   }
 
   function moveProjectToSomedayMaybe(projectInput, actionsInput) {
-    moveProjectToStatus(projectInput, actionsInput, "someday");
+    updateProject({ ...projectInput, status: "someday", movedAt: nowIso() }, actionsInput);
   }
 
   function moveProjectToProjects(projectInput, actionsInput) {
-    moveProjectToStatus(projectInput, actionsInput, "active");
+    updateProject({ ...projectInput, status: "active", movedAt: nowIso() }, actionsInput);
   }
 
-  function moveProjectToStatus(projectInput, actionsInput, status) {
+  function toggleProjectAction(projectId, actionId) {
     const timestamp = nowIso();
-
-    updateCollections(
-      ["projects", "projectActions"],
-      (currentData) => {
-        const project = currentData.projects.find(
-          (currentProject) => currentProject.id === projectInput.id,
-        );
-
-        if (!project) {
-          return currentData;
-        }
-
-        const normalizedActions = normalizeProjectActions(
-          project.id,
-          actionsInput,
-          timestamp,
-        );
-
-        return {
-          ...currentData,
-          projects: currentData.projects.map((currentProject) =>
-            currentProject.id === project.id
-              ? {
-                  ...currentProject,
-                  ...projectInput,
-                  title: projectInput.title.trim(),
-                  status,
-                  movedAt: timestamp,
-                  updatedAt: timestamp,
-                }
-              : currentProject,
-          ),
-          projectActions: [
-            ...currentData.projectActions.filter(
-              (action) => action.projectId !== project.id,
-            ),
-            ...normalizedActions,
-          ],
-        };
-      },
+    updateCollection("projectActions", (currentActions) =>
+      currentActions.map((action) => {
+        if (action.projectId !== projectId || action.id !== actionId) return action;
+        const completed = !action.completed;
+        return { ...action, completed, completedAt: completed ? timestamp : null, updatedAt: timestamp };
+      }),
     );
-  }
-
-  function saveProjectActions(projectId, actions) {
-    const timestamp = nowIso();
-
-    updateCollection("projectActions", (currentActions) => [
-      ...currentActions.filter((action) => action.projectId !== projectId),
-      ...normalizeProjectActions(projectId, actions, timestamp),
-    ]);
   }
 
   function saveWaitingFor(itemInput) {
@@ -1182,7 +1152,7 @@ export default function App() {
           onDeleteWaitingFor={deleteWaitingFor}
           onNavigate={navigate}
           onSaveArchiveItem={saveArchiveItem}
-          onSaveProjectActions={saveProjectActions}
+          onToggleProjectAction={toggleProjectAction}
           onScheduleTask={scheduleTaskInCalendar}
           onSaveSomedayMaybe={saveSomedayMaybe}
           onSaveWaitingFor={saveWaitingFor}
