@@ -1,3 +1,5 @@
+import { sharingAvailable } from "../lib/nativeRegistration.js";
+import { nativeFcm } from "../lib/androidReminders.js";
 import { supabaseConfig } from "../lib/supabaseClient.js";
 import { androidShell } from "../lib/androidReminders.js";
 import { pushAvailable, revokePush, syncPush } from "../lib/devicePush.js";
@@ -43,7 +45,7 @@ function ReminderFields({ target, existing, settings, onSave, today }) {
   const [kind, setKind] = useState(existing?.kind || target.kind);
   const [date, setDate] = useState(existing?.date || today);
   const [time, setTime] = useState(existing?.time || target.item.scheduledTime?.slice(0, 5) || "09:00");
-  const [lead, setLead] = useState(existing?.lead ?? 10);
+  const [lead, setLead] = useState(existing?.lead ?? (EVENT_LEADS.includes(target.item.reminderLead) ? target.item.reminderLead : 10));
   const [error, setError] = useState("");
   const timedEvent = target.kind === "event" && Boolean(target.item.startTime);
 
@@ -102,7 +104,7 @@ function ReminderFields({ target, existing, settings, onSave, today }) {
   );
 }
 
-function ReminderSettings({ settings, onSave, onBack, pushMessage }) {
+function ReminderSettings({ settings, onSave, onBack, pushMessage, sharedStatus }) {
   const [busy, setBusy] = useState(false);
   async function togglePush() {
     if (settings.push) {
@@ -195,17 +197,30 @@ function ReminderSettings({ settings, onSave, onBack, pushMessage }) {
           <button className="secondary-button" type="submit">Salva orario</button>
         </form>
       )}
-      {androidShell && <p>Usa “Avvisi Android” nella barra dell’app per consentire le notifiche locali. Le modifiche si aggiornano alla riapertura o con il controllo periodico, se disponibile.</p>}
-      {androidShell && supabaseConfig.isConfigured && <>
+      {sharingAvailable && (!androidShell || nativeFcm) && <>
         <label className="reminder-switch">
+          <span><strong>{nativeFcm ? "Push Android" : "Condividi regole con Android"}</strong>
+            <small>{nativeFcm ? "Attiva prima Avvisi Android e Promemoria attivi. Usa le regole dell’account e sostituisce gli allarmi locali. Richiede rete e Google Play." : "Sincronizza gli anticipi e le regole di questo account. Il silenzio e i permessi restano sul telefono."}</small></span>
+          <input type="checkbox" checked={Boolean(nativeFcm ? settings.fcm : settings.share)}
+            disabled={nativeFcm && !settings.enabled && !settings.fcm} onChange={event => {
+              const share = event.target.checked;
+              save(s => ({ ...s, share, fcm:nativeFcm && share, seeded:false, pendingRules:undefined,
+                androidRefresh:share ? false : s.androidRefresh }));
+            }} />
+        </label>
+        <p role="status">{sharedStatus}</p>
+      </>}
+      {androidShell && !settings.fcm && <p>Usa “Avvisi Android” nella barra dell’app per consentire le notifiche locali. Le modifiche si aggiornano alla riapertura o con il controllo periodico, se disponibile.</p>}
+      {androidShell && supabaseConfig.isConfigured && <>
+        {!settings.fcm && <label className="reminder-switch">
           <span><strong>Controlla modifiche a app chiusa</strong><small>Android può controllare ogni 15 minuti o più, con rete disponibile. Se un avviso è imminente, riapri Kaizen.</small></span>
           <input type="checkbox" checked={Boolean(settings.androidRefresh)} onChange={event => {
             const androidRefresh = event.target.checked;
             save(current => ({ ...current, androidRefresh }));
           }} />
-        </label>
+        </label>}
         <label className="reminder-switch">
-          <span><strong>Eventi con orario</strong><small>Avvisa all’inizio anche per gli eventi aggiunti da altri dispositivi. Gli orari personalizzati hanno la precedenza.</small></span>
+          <span><strong>Eventi con orario</strong><small>Usa l’anticipo dell’evento, altrimenti avvisa all’inizio. Le tue regole hanno la precedenza.</small></span>
           <input type="checkbox" checked={Boolean(settings.timedEvents)} onChange={event => {
             const timedEvents = event.target.checked;
             save(current => ({ ...current, timedEvents }));
@@ -271,10 +286,12 @@ function ReminderDialog({ request, reminder, onClose, today }) {
       else if (current.timedEvents && targets.get(key)?.kind === "event" && targets.get(key).item.startTime) {
         rules[key] = { kind: "event", lead: 0, paused: true };
       } else delete rules[key];
-      return { ...current, rules };
+      const pendingRules = current.share ? { ...current.pendingRules,
+        [key]: rules[key] || { kind:current.rules[key]?.kind || "event", paused:true } } : undefined;
+      return { ...current, rules, pendingRules };
     });
     if (ok) {
-      setMessage(rule ? "Promemoria salvato." : "Promemoria rimosso.");
+      setMessage(settings.share ? "Modifica salvata sul dispositivo." : rule ? "Promemoria salvato." : "Promemoria rimosso.");
       setView("list");
     }
     return ok;
@@ -294,7 +311,7 @@ function ReminderDialog({ request, reminder, onClose, today }) {
         <h2 ref={heading} id="reminder-title" tabIndex={-1}>{view === "settings" ? "Impostazioni promemoria" : view === "editor" ? "Configura promemoria" : "Promemoria"}</h2>
         <button className="ghost-button reminder-close" onClick={close} type="button" aria-label="Chiudi promemoria">×</button>
       </div>
-      {view === "settings" && <ReminderSettings pushMessage={reminder.pushMessage} settings={settings} onSave={save} onBack={() => setView("list")} />}
+      {view === "settings" && <ReminderSettings sharedStatus={reminder.sharedStatus} pushMessage={reminder.pushMessage} settings={settings} onSave={save} onBack={() => setView("list")} />}
       {view === "editor" && <TargetForm selectedKey={selectedKey} targets={targets} settings={settings} onSave={saveRule} onCancel={() => setView("list")} today={today} />}
       {view === "list" && (
         <div className="reminder-overview">
@@ -304,6 +321,7 @@ function ReminderDialog({ request, reminder, onClose, today }) {
             <button className="secondary-button" onClick={() => setView("settings")} type="button">Impostazioni</button>
           </div>
           <p role="status" className={message ? "" : "visually-hidden"}>{message}</p>
+          {settings.share && <p role="status">{reminder.sharedStatus}</p>}
           {history.length > 0 && (
             <section aria-label="Avvisi recenti">
               <div className="reminder-list-heading">

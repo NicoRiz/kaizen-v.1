@@ -1,5 +1,9 @@
 # Kaizen per Android
 
+## Versione 3 con Firebase
+
+[Stato del collaudo e configurazione riservata al progetto di test](../supabase/optional/fcm/README.md). La versione 2 nelle sezioni seguenti resta invariata.
+
 ## Prova con due dispositivi
 
 [Scarica Kaizen Sync Prova](https://kaizen-v1-f9hvtynq4-kaizen2.vercel.app/Kaizen-Sync.apk) · [Apri la stessa prova sul computer](https://kaizen-v1-f9hvtynq4-kaizen2.vercel.app/)

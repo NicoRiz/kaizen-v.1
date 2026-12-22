@@ -76,6 +76,7 @@ public final class MainActivity extends Activity {
                         new Thread(() -> WebBundle.install(getApplicationContext(), frame)).start();
                         return;
                     }
+                    if (NativePush.handle(getApplicationContext(), source, msg.getData())) return;
                     ScheduleJob.foregroundEdit();
                     ReminderReceiver.replace(MainActivity.this, msg.getData());
                     render();
@@ -107,6 +108,8 @@ public final class MainActivity extends Activity {
         toggle.setOnClickListener(v -> {
             if (prefs.getBoolean("enabled", false) && ReminderReceiver.permitted(this)) {
                 prefs.edit().putBoolean("enabled", false).remove("test").apply();
+                NativePush.clear(this);
+                if (channel != null) channel.postMessage(new WebMessage("fcm:disabled"));
                 getSystemService(NotificationManager.class).cancelAll();
                 refresh();
             } else ask(false);
@@ -141,7 +144,7 @@ public final class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setUserAgentString(s.getUserAgentString() + " KaizenAndroid/1");
+        s.setUserAgentString(s.getUserAgentString() + " KaizenAndroid/1" + NativePush.UA);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
     }
@@ -262,6 +265,7 @@ public final class MainActivity extends Activity {
                     : "Torna alla Home. Senza orari precisi Android può ritardare la prova.");
         } else {
             prefs.edit().putBoolean("enabled", true).apply();
+            if (channel != null) channel.postMessage(new WebMessage("fcm:enabled"));
             toast("Attiva e scegli i promemoria dalla campanella.");
         }
         refresh();

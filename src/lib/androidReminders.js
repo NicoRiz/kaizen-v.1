@@ -1,6 +1,6 @@
 import { dateKey, addDays } from "../utils/date.js";
 import { isHabitDueOnDate, habitProgressForDate } from "./habits.js";
-import { reminderTime } from "./reminders.js";
+import { EVENT_LEADS, reminderTime } from "./reminders.js";
 
 // The native host transfers one port to the HTTPS main frame. No account data,
 // titles, auth tokens, record IDs or user-controlled commands cross this channel.
@@ -12,6 +12,12 @@ if (androidShell) {
     if (event.data !== "kaizen:schedules:v1" || !event.ports[0] || event.source || window !== window.top) return;
     channel?.close();
     channel = event.ports[0];
+    if (nativeFcm) channel.onmessage = ({ data }) => {
+      if (data === "fcm:disabled") window.dispatchEvent(new Event("kaizen-disabled"));
+      if (data === "fcm:enabled") window.dispatchEvent(new Event("kaizen-enabled"));
+      const match = /^fcm:([a-f0-9-]{36}):(.*)$/.exec(data);
+      if (match) calls.get(match[1])?.(match[2]);
+    };
     if (pending) channel.postMessage(pending);
     if (update) channel.postMessage(update);
   });
@@ -29,7 +35,9 @@ export function androidSchedule(settings, targets, logs, now = new Date()) {
     const rules = { ...settings.rules };
     if (settings.timedEvents) {
       for (const [key, target] of targets) {
-        if (target.kind === "event" && target.item.startTime) rules[key] ??= { lead: 0 };
+        if (target.kind === "event" && target.item.startTime) rules[key] ??= {
+          lead: EVENT_LEADS.includes(target.item.reminderLead) ? target.item.reminderLead : 0,
+        };
       }
     }
     for (const [key, rule] of Object.entries(rules)) {
@@ -67,4 +75,30 @@ export async function checkSignedUi(client) {
       channel?.postMessage(update);
     }
   } catch { /* Offline or no newer release. Keep the installed UI. */ }
+}
+
+const calls = new Map();
+export const nativeFcm = androidShell && / KaizenFCM\/1(?: |$)/.test(navigator.userAgent);
+export async function nativeRequest(op, args = {}) {
+  if (!nativeFcm) throw new Error("Unsupported");
+  for (let i = 0; i < 50 && !channel; i++) await new Promise(resolve => setTimeout(resolve, 100));
+  if (!channel) throw new Error("Native channel");
+  const request = crypto.randomUUID();
+  const value = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      calls.delete(request);
+      reject(new Error("Native timeout"));
+    }, 20000);
+    calls.set(request, result => {
+      clearTimeout(timer);
+      calls.delete(request);
+      if (result) resolve(result);
+      else reject(new Error("Device unavailable"));
+    });
+    channel.postMessage("fcm:" + JSON.stringify({ request, op, ...args }));
+  });
+  // The first local plan may have arrived while the native binding was still
+  // exclusive. Replay the latest plan only after the binding is cleared.
+  if (op === "clear" && pending) channel.postMessage(pending);
+  return value;
 }

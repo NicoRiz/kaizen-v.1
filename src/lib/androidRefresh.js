@@ -39,7 +39,7 @@ export async function refreshAndroid() {
       .filter(collection => selected.has(collection));
     if (!collections.length) return empty();
     // JSON projection keeps titles, notes and attachments off the network.
-    const fields = ["date", "startTime", "status", "completed", "habitId", "quantity",
+    const fields = ["date", "startTime", "reminderLead", "status", "completed", "habitId", "quantity",
       "projectId", "showInNextActions", "startDate", "archivedAt", "pausedRanges",
       "frequency", "weekdays", "type", "target", "timesPerWeek"];
     const projection = ["id", "collection", ...fields.map(field => field + ":data->" + field)].join(",");

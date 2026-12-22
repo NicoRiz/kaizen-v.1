@@ -1,3 +1,4 @@
+import { useSharedRules } from "./useSharedRules.js";
 import { remoteEnabled } from "../lib/androidRefresh.js";
 import { androidSchedule, androidShell, publishAndroidSchedule } from "../lib/androidReminders.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -32,15 +33,18 @@ export function useReminders(data, ready) {
     return true;
   }, []);
 
+  const sharedStatus = useSharedRules(settings, ready, save, currentSettings);
+
   useEffect(() => {
     if (!androidShell || !ready) return;
     const refresh = () => publishAndroidSchedule({
-      ...androidSchedule(settings, targets, habitLogs), remote: remoteEnabled(settings),
+      ...androidSchedule(settings, targets, habitLogs), remote: !settings.fcm && remoteEnabled(settings),
+      ...(settings.fcm ? { times: [] } : {}),
     });
     refresh();
     document.addEventListener("visibilitychange", refresh);
     return () => document.removeEventListener("visibilitychange", refresh);
-  }, [ready, settings.enabled, settings.rules, settings.androidRefresh, settings.timedEvents, settings.quiet, settings.quietStart, settings.quietEnd, targets, habitLogs]);
+  }, [ready, settings.enabled, settings.rules, settings.fcm, settings.androidRefresh, settings.timedEvents, settings.quiet, settings.quietStart, settings.quietEnd, targets, habitLogs]);
 
   useEffect(() => {
     if (!ready || !pushAvailable) return;
@@ -121,5 +125,5 @@ export function useReminders(data, ready) {
     };
   }, [habitLogs, ready, save, settings.enabled, settings.quiet, settings.quietStart, settings.quietEnd, settings.rules, targets]);
 
-  return { settings, save, targets, announcement, pushMessage };
+  return { settings, save, targets, announcement, pushMessage, sharedStatus };
 }

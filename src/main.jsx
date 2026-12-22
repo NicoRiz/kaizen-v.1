@@ -1,5 +1,5 @@
 import { refreshAndroid } from "./lib/androidRefresh.js";
-import { checkSignedUi, androidShell, publishAndroidSchedule } from "./lib/androidReminders.js";
+import { nativeFcm, nativeRequest, checkSignedUi, androidShell, publishAndroidSchedule } from "./lib/androidReminders.js";
 import { readCachedSupabaseSession, supabase } from "./lib/supabaseClient.js";
 import { bindAccountStorage } from "./utils/accountStorage.js";
 import { StrictMode } from "react";
@@ -66,6 +66,7 @@ async function startAccount() {
   }
   if (!owner || !verifiedHere) {
     if (androidShell) publishAndroidSchedule({ times: [], quietStart: "00:00", quietEnd: "00:00" });
+    if (nativeFcm) await nativeRequest("clear").catch(() => {});
     // A worker may outlive a session. Never reuse another profile’s local binding.
     await navigator.locks.request("kaizen:push-sync", async () => {
       if ("caches" in window && await caches.has("kaizen-push")) {

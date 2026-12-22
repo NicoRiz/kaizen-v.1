@@ -47,6 +47,9 @@ test("All timed events are opt-in, preserve explicit overrides and ignore cancel
   const config = { timedEvents:true, rules:{} };
   assert.deepEqual(schedule({}, {rules:{}}).times, []);
   assert.deepEqual(schedule({}, config).times, [day+"T10:00"]);
+  const delegated = { calendarItems:[{...data.calendarItems[0], reminderLead:60}] };
+  assert.deepEqual(schedule(delegated, config).times,[day+"T09:00"]);
+  assert.deepEqual(schedule(delegated, {...config,rules:{"calendarItems:e":{lead:30}}}).times,[day+"T09:30"]);
   assert.deepEqual(schedule({}, {...config,rules:{"calendarItems:e":{lead:30}}}).times,[day+"T09:30"]);
   assert.deepEqual(schedule({}, {...config,rules:{"calendarItems:e":{paused:true}}}).times,[]);
   for (const change of [{startTime:null},{completed:true},{status:"cancelled"}]) {

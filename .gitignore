@@ -12,3 +12,7 @@ vite-dev*.log
 vite-preview*.log
 visual-*.png
 visual-check-results.json
+/android/fcm/.gradle/
+google-services.json
+*firebase-adminsdk*.json
+*service-account*.json

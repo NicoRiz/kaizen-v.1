@@ -20,6 +20,12 @@ bundled=true
 connected=false
 api=
 revision=0
+fcm=false
+if [[ ${1:-} = --fcm-test ]]; then
+  fcm=true
+  export UI_REVISION=3 VERSION_CODE=3
+  set -- --connected-test
+fi
 if [[ ${1:-} = --hosted ]]; then
   [[ ${KAIZEN_ORIGIN:?} =~ ^https://[a-z0-9.-]+[.][a-z]+$ ]]
   origin=$KAIZEN_ORIGIN
@@ -63,6 +69,13 @@ if [[ $revision != 0 ]]; then
   echo "Web: $out/web"
 fi
 echo "package $pkg; final class BuildOrigin { static final String HTTPS = \"$origin\"; static final boolean BUNDLED = $bundled; static final boolean CONNECTED = $connected; static final String API = \"$api\"; static final int REVISION = $revision; }" > "$out/src/BuildOrigin.java"
+if $fcm; then
+  name=Kaizen-Sync-FCM
+  mv "$out/src/NativePush.java" "$out/disabled.stub"
+  sed -i 's/ android:debuggable="false"//; s/ package="it.kaizen.syncdemo"//; /<application /s/<application /<application android:name=".PushApp" /; /<activity /i\        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />\n        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />\n        <service android:name=".NativePush" android:exported="false"><intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter></service>' "$out/AndroidManifest.xml"
+  gradle -p android/fcm -Pstage="$out" assembleRelease
+  cp "$out/build/outputs/apk/release/"*-unsigned.apk "$out/aligned.apk"
+else
 "$tools/aapt2" compile --dir "$out/res" -o "$out/res.zip"
 "$tools/aapt2" link --manifest "$out/AndroidManifest.xml" -I "$jar" -A "$out/web" \
   --java "$out/generated" -o "$out/app.apk" "$out/res.zip"
@@ -71,6 +84,7 @@ java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 8 -target 
 "$tools/d8" --min-api 28 --lib "$jar" --output "$out/dex" "$out/classes/${pkg//.//}/"*.class
 (cd "$out/dex" && zip -q "$out/app.apk" classes.dex)
 "$tools/zipalign" -f 4 "$out/app.apk" "$out/aligned.apk"
+fi
 "$tools/apksigner" sign --ks "$SIGNING_STORE" --ks-pass env:SIGNING_PASSWORD --out "$out/$name.apk" "$out/aligned.apk"
 "$tools/apksigner" verify --verbose "$out/$name.apk"
 cp "$out/$name.apk" "outputs/$name.apk"

@@ -51,9 +51,10 @@ public final class ReminderReceiver extends BroadcastReceiver {
             }
             LocalTime start = LocalTime.parse(obj.getString("quietStart"));
             LocalTime end = LocalTime.parse(obj.getString("quietEnd"));
+            if (prefs(c).contains("pushBinding")) times.clear();
             prefs(c).edit().putStringSet("times", times).putString("start", start.toString())
                     .putString("end", end.toString())
-                    .putBoolean("remote", obj.optBoolean("remote", false)).apply();
+                    .putBoolean("remote", !prefs(c).contains("pushBinding") && obj.optBoolean("remote", false)).apply();
             refresh(c);
         } catch (JSONException | DateTimeException ignored) {
             // A malformed frame must not replace a valid schedule.
@@ -123,7 +124,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
         alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending);
     }
 
-    private static void notifyUser(Context c, boolean demo) {
+    static void notifyUser(Context c, boolean demo) {
         PendingIntent open = PendingIntent.getActivity(c, 0,
                 new Intent(c, MainActivity.class).setAction("it.kaizen.SHOW_REMINDERS")
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP),
