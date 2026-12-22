@@ -116,6 +116,7 @@ for (const [name, device] of cases) {
     await closeReminders();
 
     await page.getByRole("button", { name: "Kaizen, vai al Focus" }).click();
+    await today.getByRole("checkbox", { name: "Completa azione Riordina gli appunti" }).waitFor();
     assert.equal(await today.getByRole("checkbox").count(), 2);
     await page.clock.fastForward(110 * 60_000);
     await pending.getByRole("checkbox", { name: "Completa azione Riordina gli appunti" }).waitFor();

@@ -9,4 +9,4 @@ Per offrire Web Push a pagina chiusa, serve una fase separata su un ambiente Sup
 3. Usare un job autenticato con cadenza compatibile con gli orari richiesti. Calcolare le ricorrenze in base al fuso IANA del dispositivo, applicare le ore di silenzio e deduplicare per occorrenza. Un calendario spostato o un’azione completata prima dell’invio devono aggiornare la coda. Verificare quote, costo e frequenza prima di scegliere il job. Vercel limita il cron Hobby a una volta al giorno, con un margine fino a un’ora.
 4. Gestire l’evento `push` nel service worker per mostrare un avviso generico. Provare consenso negato e revocato, logout, cambio di fuso e ora legale, dispositivi multipli, scheda chiusa, risparmio energetico e riapertura. I dispositivi spenti o irraggiungibili non possono ricevere all’orario previsto.
 
-Riferimenti: [MDN Push API](https://developer.mozilla.org/en-US/docs/Web/API/Push_API) e [limiti dei cron Vercel](https://vercel.com/docs/cron-jobs/usage-and-pricing).
+[Documentazione MDN della Push API](https://developer.mozilla.org/en-US/docs/Web/API/Push_API) · [Limiti dei cron Vercel](https://vercel.com/docs/cron-jobs/usage-and-pricing)
