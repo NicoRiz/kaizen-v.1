@@ -3473,3 +3473,15 @@ h2 {
   background: #fff;
   color: var(--ink);
 }
+
+.capture-panel .focus-inbox {
+  min-width: 0;
+  border-top: 1px solid var(--line, #dce5dd);
+  margin-top: 5px;
+  padding-top: 10px;
+}
+.capture-panel .focus-inbox .section-heading { margin-bottom: 4px; }
+.capture-panel .focus-inbox .simple-list { margin: 0; gap: 3px; }
+.capture-panel .focus-inbox .simple-list-main strong { overflow-wrap: anywhere; text-align: left; }
+.capture-panel .focus-inbox .text-link-button { min-height: 44px; }
+.capture-panel .focus-inbox .focus-empty { margin: 0; padding: 3px 0; }

@@ -129,8 +129,15 @@ export default function App() {
     function handleNotification(event) {
       if (event.data?.type === "kaizen-open-reminders") setReminderRequest({});
     }
+    function handleAndroid(event) {
+      if (!event.source && event.data === "kaizen:open-reminders") setReminderRequest({});
+    }
+    window.addEventListener("message", handleAndroid);
     navigator.serviceWorker?.addEventListener("message", handleNotification);
-    return () => navigator.serviceWorker?.removeEventListener("message", handleNotification);
+    return () => {
+      window.removeEventListener("message", handleAndroid);
+      navigator.serviceWorker?.removeEventListener("message", handleNotification);
+    };
   }, []);
   const reminder = useReminders(kaizenData, sync.authReady && (sync.isAuthenticated || !sync.config.isConfigured));
 

@@ -33,6 +33,7 @@ export default function Home({
   projects,
 }) {
   const [captureText, setCaptureText] = useState("");
+  const [expandInbox, setExpandInbox] = useState(false);
   const [clarifyingItem, setClarifyingItem] = useState(null);
   const [showCompletedActions, setShowCompletedActions] = useState(false);
   const [actionFeedback, setActionFeedback] = useState(null);
@@ -197,6 +198,31 @@ export default function Home({
               </button>
             </form>
             <p role="status" className={captureFeedback ? "capture-feedback" : "visually-hidden"}>{captureFeedback}</p>
+            <section className="focus-inbox" aria-label="Inbox">
+              <div className="section-heading">
+                <h2>Inbox</h2>
+                <span className="focus-count" aria-label={`${openInboxItems.length} da chiarire`}>{openInboxItems.length}</span>
+              </div>
+              {openInboxItems.length === 0 ? (
+                <p className="focus-empty">Niente da chiarire.</p>
+              ) : (
+                <ul className="simple-list">
+                  {openInboxItems.slice(0, expandInbox ? undefined : 3).map(item => (
+                    <li className="simple-list-item" key={item.id}>
+                      <button className="simple-list-main" onClick={() => setClarifyingItem(item)} type="button">
+                        <strong>{item.originalText}</strong><span aria-hidden="true">›</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {openInboxItems.length > 3 && (
+                <button type="button" className="text-link-button" aria-expanded={expandInbox}
+                  onClick={() => setExpandInbox(value => !value)}>
+                  {expandInbox ? "Mostra meno" : "Mostra altre " + (openInboxItems.length - 3)}
+                </button>
+              )}
+            </section>
           </section>
 
           <section className="panel focus-actions-panel" data-next-actions-panel ref={actionsPanel} tabIndex={-1}>
@@ -257,25 +283,6 @@ export default function Home({
               onOpenHabits={() => onNavigate("habits")}
               today={date}
             />
-            <section className="panel focus-inbox">
-              <div className="section-heading">
-                <h2>Inbox</h2>
-                <span className="focus-count" aria-label={`${openInboxItems.length} da chiarire`}>{openInboxItems.length}</span>
-              </div>
-              {openInboxItems.length === 0 ? (
-                <p className="focus-empty">Niente da chiarire.</p>
-              ) : (
-                <ul className="simple-list">
-                  {openInboxItems.map(item => (
-                    <li className="simple-list-item" key={item.id}>
-                      <button className="simple-list-main" onClick={() => setClarifyingItem(item)} type="button">
-                        <strong>{item.originalText}</strong><span aria-hidden="true">›</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
           </div>
         </div>
       </main>

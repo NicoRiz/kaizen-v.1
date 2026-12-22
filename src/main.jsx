@@ -1,3 +1,4 @@
+import { androidShell, publishAndroidSchedule } from "./lib/androidReminders.js";
 import { readCachedSupabaseSession, supabase } from "./lib/supabaseClient.js";
 import { bindAccountStorage } from "./utils/accountStorage.js";
 import { StrictMode } from "react";
@@ -61,6 +62,7 @@ async function startAccount() {
     owner = candidate;
   }
   if (!owner || !verifiedHere) {
+    if (androidShell) publishAndroidSchedule({ times: [], quietStart: "00:00", quietEnd: "00:00" });
     // A worker may outlive a session. Never reuse another profile’s local binding.
     await navigator.locks.request("kaizen:push-sync", async () => {
       if ("caches" in window && await caches.has("kaizen-push")) {
@@ -74,12 +76,15 @@ async function startAccount() {
   bindAccountStorage(owner || "signed-out", localStorage);
   supabase.auth.onAuthStateChange((event, session) => {
     if (event === "INITIAL_SESSION") return;
-    if ((session?.user?.id || null) !== (owner || null)) location.reload();
+    if ((session?.user?.id || null) !== (owner || null)) {
+      if (androidShell) publishAndroidSchedule({ times: [], quietStart: "00:00", quietEnd: "00:00" });
+      location.reload();
+    }
   });
   renderApp();
 }
 
-if (import.meta.env.PROD && "serviceWorker" in navigator) {
+if (!androidShell && import.meta.env.PROD && "serviceWorker" in navigator) {
   navigator.serviceWorker
     .register(`${import.meta.env.BASE_URL}kaizen-sw.js`, {
       scope: import.meta.env.BASE_URL,

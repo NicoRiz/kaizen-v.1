@@ -1,3 +1,4 @@
+import { androidSchedule, androidShell, publishAndroidSchedule } from "../lib/androidReminders.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_REMINDERS, getDueReminders, HISTORY_MS, REMINDER_STORAGE_KEY, reminderTargets,
@@ -29,6 +30,14 @@ export function useReminders(data, ready) {
     setSettings(next);
     return true;
   }, []);
+
+  useEffect(() => {
+    if (!androidShell || !ready) return;
+    const refresh = () => publishAndroidSchedule(androidSchedule(settings, targets, habitLogs));
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, [ready, settings.enabled, settings.rules, settings.quiet, settings.quietStart, settings.quietEnd, targets, habitLogs]);
 
   useEffect(() => {
     if (!ready || !pushAvailable) return;

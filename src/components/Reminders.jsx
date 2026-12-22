@@ -1,3 +1,4 @@
+import { androidShell } from "../lib/androidReminders.js";
 import { pushAvailable, revokePush, syncPush } from "../lib/devicePush.js";
 import { useLayoutEffect, useRef, useState } from "react";
 import { EVENT_LEADS, HISTORY_MS, REMINDER_LABELS, reminderTime, validTime } from "../lib/reminders.js";
@@ -193,7 +194,8 @@ function ReminderSettings({ settings, onSave, onBack, pushMessage }) {
           <button className="secondary-button" type="submit">Salva orario</button>
         </form>
       )}
-      {pushAvailable && (
+      {androidShell && <p>Usa “Avvisi Android” nella barra dell’app per consentire le notifiche locali. Dopo le modifiche da altri dispositivi riapri Kaizen per aggiornare gli orari.</p>}
+      {!androidShell && pushAvailable && (
         <div className="reminder-system">
           <h3>Notifiche ad app chiusa</h3>
           <p>Invia al servizio di Kaizen gli orari e i riferimenti delle voci scelte. Le notifiche sono silenziose e nascondono i titoli.</p>
@@ -203,8 +205,8 @@ function ReminderSettings({ settings, onSave, onBack, pushMessage }) {
           <p role="status">{pushMessage}</p>
         </div>
       )}
-      {!pushAvailable && <p>Le notifiche ad app chiusa richiedono il servizio push configurato e un browser compatibile.</p>}
-      {!settings.push && <div className="reminder-system">
+      {!androidShell && !pushAvailable && <p>Le notifiche ad app chiusa richiedono il servizio push configurato e un browser compatibile.</p>}
+      {!androidShell && !settings.push && <div className="reminder-system">
         <h3>Avvisi con Kaizen aperto</h3>
         <p>Avvisi silenziosi e senza titoli privati, mentre Kaizen è aperto in secondo piano. Le preferenze restano su questo dispositivo.</p>
         {systemSupported ? (
@@ -277,7 +279,7 @@ function ReminderDialog({ request, reminder, onClose, today }) {
       {view === "editor" && <TargetForm selectedKey={selectedKey} targets={targets} settings={settings} onSave={saveRule} onCancel={() => setView("list")} today={today} />}
       {view === "list" && (
         <div className="reminder-overview">
-          <p>{settings.push ? reminder.pushMessage : settings.enabled ? "Avvisi attivi su questo dispositivo mentre Kaizen è aperto." : "Avvisi in pausa. Puoi configurarli e attivarli quando vuoi."}</p>
+          <p>{settings.push ? reminder.pushMessage : settings.enabled ? (androidShell ? "Promemoria attivi. Controlla Avvisi Android nella barra dell’app." : "Avvisi attivi su questo dispositivo mentre Kaizen è aperto.") : "Avvisi in pausa. Puoi configurarli e attivarli quando vuoi."}</p>
           <div className="reminder-form-actions">
             <button className="submit-button" onClick={() => edit()} type="button">Nuovo promemoria</button>
             <button className="secondary-button" onClick={() => setView("settings")} type="button">Impostazioni</button>

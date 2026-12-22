@@ -52,6 +52,25 @@ for (const [name, device] of cases) {
     const readSettings = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) || "{}"), storageKey);
 
     await today.getByText("Rivedi il progetto", { exact: true }).waitFor();
+    const capture = page.getByLabel("Aggiungi cose alla Inbox");
+    const inbox = page.locator(".capture-panel .focus-inbox");
+    for (const title of ["Prima", "Seconda", "Terza", "Prova Inbox"]) {
+      await capture.fill(title);
+      await capture.press("Enter");
+      await inbox.getByRole("button", { name: title, exact: true }).waitFor();
+    }
+    assert.equal(await page.locator(".focus-inbox").count(), 1);
+    assert.ok((await capture.boundingBox()).y < (await inbox.boundingBox()).y);
+    await inbox.getByText("Mostra altre 1").click();
+    await inbox.getByText("Prima", { exact: true }).waitFor();
+    await inbox.getByText("Prova Inbox").click();
+    await page.getByRole("button", { name: "Salva", exact: true }).click();
+    await pending.getByText("Prova Inbox", { exact: true }).waitFor();
+    await page.reload();
+    await inbox.getByText("Terza", { exact: true }).waitFor();
+    assert.equal(await inbox.getByText("Prova Inbox").count(), 0);
+    assert.equal(await pending.getByText("Prova Inbox", { exact: true }).count(), 1);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await pending.getByRole("button", { name: "Metti in Oggi: Scrivi il riepilogo" }).click();
     await page.getByRole("alert").getByText(/già tre priorità/).waitFor();
     await today.getByRole("checkbox", { name: "Completa azione Rivedi il progetto" }).press("Space");
