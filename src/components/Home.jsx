@@ -3,14 +3,14 @@ import BottomNav from "./BottomNav.jsx";
 import ClarifyInboxModal from "./ClarifyInboxModal.jsx";
 import HomeSectionNav from "./HomeSectionNav.jsx";
 import NextActionControls from './NextActionControls.jsx';
-import { nextActionViews } from '../lib/nextActions.js';
+import { nextActionViews, splitFocusActions } from '../lib/nextActions.js';
 import TodayHabits from "./TodayHabits.jsx";
 import { AreaBadge } from "./ProgressUi.jsx";
 import {
   createTaskDragPayload,
   TASK_DRAG_TYPE,
 } from "../lib/calendarScheduling.js";
-import { formatDisplayDate } from "../utils/date.js";
+import { dateKey, formatDisplayDate } from "../utils/date.js";
 
 function inboxCounterLabel(count) {
   if (count === 1) {
@@ -63,6 +63,19 @@ export default function Home({
         ),
     [nextActions, projectActions, projects],
   );
+
+  const focusGroups = splitFocusActions(activeNextActions, date);
+
+  function changeFocus(action, isToday) {
+    try {
+      const saved = onNextActionCommand({ type: isToday ? 'focus-clear' : 'focus-today',
+        actionId: action.id, sourceCollection: action.sourceCollection, today: dateKey() });
+      if (saved === false) throw new Error('La modifica non è stata salvata.');
+      setActionFeedback({ text: isToday ? 'Azione spostata in Da fare.' : 'Azione aggiunta a Oggi.' });
+    } catch (error) {
+      setActionFeedback({ error: true, text: error.message });
+    }
+  }
 
   function handleCapture(event) {
     event.preventDefault();
@@ -157,11 +170,19 @@ export default function Home({
           </div>
 
           {actionFeedback && <p className={`next-action-feedback ${actionFeedback.error ? 'is-error' : ''}`} role={actionFeedback.error ? 'alert' : 'status'}>{actionFeedback.text}</p>}
-          {activeNextActions.length === 0 ? (
-            <p className="empty-state">Nessuna prossima azione attiva.</p>
-          ) : (
-            <ul className="task-list" id="pending-next-actions">
-              {activeNextActions.map((action) => (
+          <div className="focus-action-grid">
+            {[
+              { title: "Oggi", hint: "Le tue priorità di oggi", isToday: true, actions: focusGroups.today, empty: "Nessuna priorità per oggi.", id: "today-next-actions" },
+              { title: "Da fare", hint: "Tutte le altre prossime azioni", isToday: false, actions: focusGroups.remaining, empty: "Nessuna prossima azione.", id: "pending-next-actions" },
+            ].map(group => (
+              <section className={`focus-action-column ${group.isToday ? "focus-action-today" : ""}`} key={group.id} aria-label={group.title}>
+                <div className="focus-action-heading">
+                  <div><h3>{group.title}</h3><p>{group.hint}</p></div>
+                  <span className="counter">{group.actions.length}</span>
+                </div>
+                {group.actions.length === 0 ? <p className="empty-state compact-empty">{group.empty}</p> :
+                  <ul className="task-list" id={group.id}>
+              {group.actions.map((action) => (
                 <li
                   className="task-item next-action-item schedulable-task"
                   draggable
@@ -186,6 +207,11 @@ export default function Home({
                   <div className="task-content">
                     <strong>{action.title}</strong>
                     {action.sourceCollection === 'projectActions' && <small>Progetto: {projects.find(project => project.id === action.projectId)?.title}</small>}
+                    <button className="focus-move" type="button"
+                      aria-label={`${group.isToday ? "Rimetti in Da fare" : "Metti in Oggi"}: ${action.title}`}
+                      onClick={() => changeFocus(action, group.isToday)}>
+                      {group.isToday ? "← Da fare" : "＋ Oggi"}
+                    </button>
                     <AreaBadge
                       area={areas.find((area) => area.id === action.areaId)}
                       subtle
@@ -194,8 +220,10 @@ export default function Home({
                   <NextActionControls action={action} areas={areas} projects={projects} today={date} onCommand={onNextActionCommand} onFeedback={setActionFeedback} />
                 </li>
               ))}
-            </ul>
-          )}
+                  </ul>}
+              </section>
+            ))}
+          </div>
 
           <div className="completed-actions">
             <button

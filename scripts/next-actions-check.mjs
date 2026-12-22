@@ -11,7 +11,7 @@ export async function checkNextActions(page, name, outDir) {
   }
   async function act(expression) { await evaluate(expression); await new Promise(resolve => setTimeout(resolve, 100)); }
   const read = collection => evaluate(`JSON.parse(localStorage.getItem('kaizen:v1:gtd:${collection}') || '[]')`);
-  const row = title => `([...document.querySelectorAll('#pending-next-actions > li, .completed-action-list > li')].find(row => row.querySelector('.task-content strong').textContent === ${JSON.stringify(title)}))`;
+  const row = title => `([...document.querySelectorAll('#pending-next-actions > li, #today-next-actions > li, .completed-action-list > li')].find(row => row.querySelector('.task-content strong').textContent === ${JSON.stringify(title)}))`;
   const dialogButton = text => `([...document.querySelectorAll('[role=dialog] button')].find(button => button.textContent.trim() === ${JSON.stringify(text)}))`;
   async function open(title, option) {
     await act(`${row(title)}.querySelector('.next-action-menu-trigger').scrollIntoView({block:'center'})`);
@@ -49,6 +49,13 @@ export async function checkNextActions(page, name, outDir) {
   })()`);
   await reload();
   try {
+    await act(`${row('Azione libera')}.querySelector('.focus-move').click()`);
+    assert.equal(await evaluate('document.querySelector("#today-next-actions strong").textContent'), 'Azione libera');
+    assert.equal((await read('calendarItems')).length, 0);
+    await reload();
+    assert.equal(await evaluate('document.querySelector("#today-next-actions strong").textContent'), 'Azione libera');
+    await act(`${row('Azione libera')}.querySelector('.focus-move').click()`);
+    assert.equal(await evaluate('document.querySelector("#pending-next-actions strong").textContent'), 'Azione libera');
     await open('Azione libera');
     assert.deepEqual(await evaluate('[...document.querySelectorAll("[role=menuitem]")].map(b=>b.textContent.trim())'), ['Sposta nel calendario', 'Duplica in un progetto', 'Sposta in Prima o poi/Forse', 'Modifica azione', 'Elimina azione']);
     assert.equal(await evaluate('(() => { const r=document.querySelector("[role=menu]").getBoundingClientRect(); return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight; })()'), true, `${name}: menu stays inside viewport`);

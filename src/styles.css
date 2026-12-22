@@ -2808,3 +2808,21 @@ h2 {
     font-size: 0.62rem;
   }
 }
+
+/* Focus: a day selection is visually distinct from the general GTD backlog. */
+.focus-action-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.focus-action-column { min-width: 0; border: 1px solid #ece3dc; border-radius: 16px; padding: 12px; background: #fbf9f6; }
+.focus-action-today { border-color: #dfc7cc; background: #fbf5f5; }
+.focus-action-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
+.focus-action-heading h3 { margin: 0; font-size: 1.05rem; color: #382c2e; }
+.focus-action-today .focus-action-heading h3 { color: #741b34; }
+.focus-action-heading p { margin: 4px 0 0; color: #7d716e; font-size: .78rem; }
+.focus-action-column .task-item.next-action-item { grid-template-columns: 30px minmax(0, 1fr) 44px; gap: 7px; padding: 10px; }
+.focus-action-column .task-content { min-width: 0; }
+.focus-action-column .task-content strong { overflow-wrap: anywhere; }
+.focus-move { justify-self: start; min-height: 36px; border-radius: 8px; padding: 4px 8px; border: 1px solid #e8d4d9; background: #f9f2f3; color: #741b34; font: inherit; font-size: .76rem; font-weight: 750; cursor: pointer; }
+.focus-move:focus-visible { outline: 2px solid #741b34; outline-offset: 2px; }
+@media (min-width: 720px) {
+  .focus-action-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .focus-action-column { padding: 14px; }
+}
