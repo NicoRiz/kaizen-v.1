@@ -15,6 +15,15 @@ export function nextActionViews(data) {
   ];
 }
 
+// A priority is a day marker, not a deadline or a calendar event.
+export function splitFocusActions(actions, today) {
+  const open = actions.filter(action => !action.completed);
+  return {
+    today: open.filter(action => action.focusDate === today),
+    remaining: open.filter(action => action.focusDate !== today),
+  };
+}
+
 export function somedayActionViews(data) {
   return data.somedayMaybe.map(item => {
     const source = isSource(item.sourceCollection) ? data[item.sourceCollection].find(action => action.id === item.sourceTaskId) : null;
@@ -43,6 +52,17 @@ export function applyNextActionCommand(data, command, { id, timestamp }) {
   const source = data[sourceCollection].find(action => action.id === actionId);
   if (!source) throw new Error('L’azione non è più disponibile.');
   const patch = changes => ({ ...data, [sourceCollection]: data[sourceCollection].map(action => action.id === actionId ? { ...action, ...changes, updatedAt: timestamp } : action) });
+  if (type === 'focus-today' || type === 'focus-clear') {
+    if (source.completed || !nextActionViews(data).some(action => action.id === actionId && action.sourceCollection === sourceCollection))
+      throw new Error('L’azione non è più disponibile.');
+    if (type === 'focus-clear') return source.focusDate == null ? data : patch({ focusDate: null });
+    const today = command.today;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(today || '')) throw new Error('Data non valida.');
+    if (source.focusDate === today) return data;
+    if (splitFocusActions(nextActionViews(data), today).today.length >= 3)
+      throw new Error('Hai già tre priorità per oggi. Spostane prima una in Da fare.');
+    return patch({ focusDate: today });
+  }
   if (type === 'edit') {
     const title = command.title?.trim();
     if (!title) throw new Error('Inserisci un titolo.');

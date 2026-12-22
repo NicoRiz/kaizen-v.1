@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyNextActionCommand, NEXT_ACTION_COLLECTIONS, nextActionViews, persistNextActionChange, reconcileSomedayReferences, somedayActionViews } from '../src/lib/nextActions.js';
+import { applyNextActionCommand, NEXT_ACTION_COLLECTIONS, nextActionViews, persistNextActionChange, reconcileSomedayReferences, somedayActionViews, splitFocusActions } from '../src/lib/nextActions.js';
 import { createEmptyKaizenData, STORAGE_KEYS } from '../src/lib/kaizenData.js';
 import { applyChangedRecords, dataFromRecords, deserializeRecordFromSupabase, diffDataRecords, flushQueuedOperations, mergeQueuedRecords, normalizeLegacyData, recordsFromData, serializeRecordForSupabase } from '../src/lib/syncCore.js';
 
@@ -161,4 +161,35 @@ test('all operations preserve the stable inputs of Progressi, journal, habits an
     const result = command(data, type, values);
     for (const key of ['projects', 'habits', 'habitLogs', 'areas', 'notes', 'sectionNotes', 'journalAnalyses', 'streak', 'bestStreak', 'creditedDates']) assert.equal(result[key], data[key]);
   }
+});
+
+
+test('Today priorities are synchronized record metadata, not events or deadlines; rollover is a read-only view', () => {
+  const data = fixture();
+  const before = structuredClone(data);
+  const marked = command(data, 'focus-today', { today: '2026-10-27' });
+  assert.equal(marked.nextActions[0].focusDate, '2026-10-27');
+  assert.equal(marked.nextActions[0].id, 'n');
+  assert.equal(marked.calendarItems, data.calendarItems);
+  assert.deepEqual(data, before);
+  assert.deepEqual(splitFocusActions(nextActionViews(marked), '2026-10-27').today.map(a=>a.id), ['n']);
+  assert.deepEqual(splitFocusActions(nextActionViews(marked), '2026-10-28').remaining.map(a=>a.id), ['n']);
+  assert.equal(marked.nextActions[0].focusDate, '2026-10-27');
+  assert.equal(command(marked, 'focus-clear').nextActions[0].focusDate, null);
+  const roundtrip = dataFromRecords(recordsFromData(marked));
+  assert.equal(roundtrip.nextActions[0].focusDate, '2026-10-27');
+});
+
+test('Today supports existing promoted project actions and refuses a fourth open priority without dropping any record', () => {
+  const data = fixture();
+  data.projectActions[0].completed = false;
+  const first = command(data, 'focus-today', { today: '2026-10-27' }, 'projectActions');
+  assert.equal(first.projectActions[0].focusDate, '2026-10-27');
+  assert.equal(first.projectActions[0].projectId, 'p1');
+  first.nextActions.push(...['x','y'].map(id=>({id, title: id, completed: false, focusDate: '2026-10-27'})));
+  assert.throws(()=>command(first, 'focus-today', {today: '2026-10-27'}), /tre priorità/);
+  assert.equal(first.nextActions.length, 3);
+  assert.equal(splitFocusActions(nextActionViews(first),'2026-10-27').today.length,3);
+  first.projectActions[0].completed = true;
+  assert.equal(splitFocusActions(nextActionViews(first),'2026-10-27').today.length,2);
 });

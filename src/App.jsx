@@ -138,7 +138,26 @@ export default function App() {
     return () => window.removeEventListener("hashchange", applyRoute);
   }, []);
 
-  const today = useMemo(() => dateKey(), []);
+  const [today, setToday] = useState(() => dateKey());
+  useEffect(() => {
+    let timer;
+    function refreshDay() {
+      clearTimeout(timer);
+      const current = new Date();
+      setToday(dateKey(current));
+      const midnight = new Date(current);
+      midnight.setHours(24, 0, 0, 0);
+      timer = setTimeout(refreshDay, midnight - current + 25);
+    }
+    refreshDay();
+    window.addEventListener('focus', refreshDay);
+    document.addEventListener('visibilitychange', refreshDay);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', refreshDay);
+      document.removeEventListener('visibilitychange', refreshDay);
+    };
+  }, []);
   const {
     areas,
     archiveItems,
