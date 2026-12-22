@@ -17,17 +17,36 @@ name=Kaizen-Prova
 pkg=it.kaizen.collaudo
 origin=https://appassets.androidplatform.net
 bundled=true
+connected=false
+api=
+revision=0
 if [[ ${1:-} = --hosted ]]; then
   [[ ${KAIZEN_ORIGIN:?} =~ ^https://[a-z0-9.-]+[.][a-z]+$ ]]
   origin=$KAIZEN_ORIGIN
   pkg=it.kaizen.android
   name=Kaizen
   bundled=false
+  connected=true
   : "${SIGNING_STORE:?}" "${SIGNING_PASSWORD:?}" "${VERSION_CODE:?}"
   [[ $VERSION_CODE =~ ^[1-9][0-9]*$ ]]
   sed -i "s/it.kaizen.collaudo/$pkg/g;s/Kaizen Prova/Kaizen/g;s/versionCode=\"1\"/versionCode=\"$VERSION_CODE\"/;s/0.1-test/1.$VERSION_CODE/" "$out"/{AndroidManifest.xml,src/*.java}
   sed -i '/<uses-sdk/a\    <uses-permission android:name="android.permission.INTERNET" />' "$out/AndroidManifest.xml"
 else
+  if [[ ${1:-} = --connected-test ]]; then
+    : "${KAIZEN_TEST_PUBLIC_KEY:?}"
+    name=Kaizen-Sync
+    pkg=it.kaizen.syncdemo
+    connected=true
+    api=https://botimqgumvrmpvfdtaqj.supabase.co
+    revision=${UI_REVISION:-1}
+    code=${VERSION_CODE:-2}
+    [[ $revision =~ ^[1-9][0-9]{0,8}$ && $code =~ ^[1-9][0-9]{0,8}$ ]]
+    export KAIZEN_TEST_REV=$revision
+    sed -i "s/it.kaizen.collaudo/$pkg/g;s/Kaizen Prova/Kaizen Sync Prova/g;s/versionCode=\"1\"/versionCode=\"$code\"/;s/0.1-test/0.$code-test/" "$out"/{AndroidManifest.xml,src/*.java}
+    sed -i '/<uses-sdk/a\    <uses-permission android:name="android.permission.INTERNET" />' "$out/AndroidManifest.xml"
+  else
+    unset KAIZEN_TEST_REV
+  fi
   KAIZEN_VERCEL_BUILD=1 VERCEL_ENV=preview npm run build -- --outDir "$out/web"
   export SIGNING_STORE=${TEST_STORE:-$out/test.p12}
   export SIGNING_PASSWORD=${TEST_PASSWORD:-$(openssl rand -hex 24)}
@@ -36,7 +55,14 @@ else
       -alias lab -keyalg RSA -keysize 3072 -validity 365 -dname "CN=Kaizen Local Test"
   fi
 fi
-echo "package $pkg; final class BuildOrigin { static final String HTTPS = \"$origin\"; static final boolean BUNDLED = $bundled; }" > "$out/src/BuildOrigin.java"
+if $connected; then
+  sed -i '/<uses-sdk/a\    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />' "$out/AndroidManifest.xml"
+fi
+if [[ $revision != 0 ]]; then
+  python3 android/updates/pack.py "$out/web" "$revision" "$api" "$SIGNING_STORE" > "$out/bundle.txt"
+  echo "Web: $out/web"
+fi
+echo "package $pkg; final class BuildOrigin { static final String HTTPS = \"$origin\"; static final boolean BUNDLED = $bundled; static final boolean CONNECTED = $connected; static final String API = \"$api\"; static final int REVISION = $revision; }" > "$out/src/BuildOrigin.java"
 "$tools/aapt2" compile --dir "$out/res" -o "$out/res.zip"
 "$tools/aapt2" link --manifest "$out/AndroidManifest.xml" -I "$jar" -A "$out/web" \
   --java "$out/generated" -o "$out/app.apk" "$out/res.zip"

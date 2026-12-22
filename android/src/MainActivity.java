@@ -14,20 +14,29 @@ import java.util.Collections;
 
 public final class MainActivity extends Activity {
     // Host is a build-time constant. Neither intents nor the website select an origin.
-    private static final Uri ORIGIN = Uri.parse(BuildOrigin.HTTPS);
+    static final Uri ORIGIN = Uri.parse(BuildOrigin.HTTPS);
     private WebView web;
     private WebMessagePort channel;
     private Button toggle, test;
     private SharedPreferences prefs;
     private boolean askingTest;
+    private LinearLayout layout;
+    private TextView loading;
+    private int failures;
+    private final Runnable slow = () -> {
+        loading.setText("Kaizen impiega più tempo del previsto. Tocca per riprovare.");
+        loading.setOnClickListener(v -> { WebBundle.rollback(this); recreate(); });
+    };
     private final Runnable update = () -> render();
 
     private static boolean trusted(Uri uri) {
         return "https".equals(uri.getScheme()) && ORIGIN.getEncodedAuthority().equals(uri.getEncodedAuthority());
     }
 
-    private WebResourceResponse resource(WebResourceRequest req) {
+    static WebResourceResponse resource(Context context, WebResourceRequest req) {
         Uri uri = req.getUrl();
+        if (BuildOrigin.CONNECTED && !req.isForMainFrame() && !BuildOrigin.API.isEmpty() &&
+                uri.toString().startsWith(BuildOrigin.API + "/")) return null;
         if (BuildOrigin.BUNDLED && trusted(uri) && "GET".equals(req.getMethod())) {
             String path = uri.getPath();
             if ("/".equals(path)) path = "/index.html";
@@ -39,8 +48,8 @@ public final class MainActivity extends Activity {
                 try {
                     return new WebResourceResponse(type, "UTF-8", 200, "OK",
                             Collections.singletonMap("Content-Security-Policy",
-                              "default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'none'; object-src 'none'; base-uri 'none'"),
-                            getAssets().open(path.substring(1)));
+                              "default-src 'self'; connect-src " + (BuildOrigin.API.isEmpty() ? "'none'" : BuildOrigin.API + " " + BuildOrigin.API.replace("https://", "wss://")) + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'none'; object-src 'none'; base-uri 'none'"),
+                            WebBundle.open(context, path.substring(1)));
                 } catch (IOException ignored) { }
             }
         }
@@ -62,6 +71,12 @@ public final class MainActivity extends Activity {
         channel.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
             @Override public void onMessage(WebMessagePort source, WebMessage msg) {
                 if (channel == pair[0] && web.getUrl() != null && trusted(Uri.parse(web.getUrl()))) {
+                    if (BuildOrigin.CONNECTED && msg.getData() != null && msg.getData().startsWith("bundle:")) {
+                        String frame = msg.getData().substring(7);
+                        new Thread(() -> WebBundle.install(getApplicationContext(), frame)).start();
+                        return;
+                    }
+                    ScheduleJob.foregroundEdit();
                     ReminderReceiver.replace(MainActivity.this, msg.getData());
                     render();
                 }
@@ -76,7 +91,7 @@ public final class MainActivity extends Activity {
         prefs = ReminderReceiver.prefs(this);
         ReminderReceiver.createChannel(this);
         WebView.setWebContentsDebuggingEnabled(false);
-        LinearLayout layout = new LinearLayout(this);
+        layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setBackgroundColor(Color.rgb(239, 244, 239));
         if (Build.VERSION.SDK_INT >= 35) {
@@ -107,9 +122,19 @@ public final class MainActivity extends Activity {
             });
         }
         layout.addView(bar);
-        web = new WebView(this);
-        layout.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        loading = new TextView(this);
+        loading.setGravity(Gravity.CENTER);
+        loading.setTextColor(Color.rgb(19, 81, 61));
+        loading.setPadding(16, 24, 16, 24);
+        layout.addView(loading);
         setContentView(layout);
+        showPage("it.kaizen.SHOW_REMINDERS".equals(getIntent().getAction()));
+    }
+
+    static void configure(WebView web) {
+        if (Build.HARDWARE.equals("ranchu") || Build.HARDWARE.equals("goldfish")) {
+            web.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        }
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -118,26 +143,64 @@ public final class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setUserAgentString(s.getUserAgentString() + " KaizenAndroid/1");
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+    }
+
+    private void showPage(boolean reminders) {
+        loading.setVisibility(View.VISIBLE);
+        loading.setText("Apertura di Kaizen…");
+        loading.removeCallbacks(slow);
+        loading.postDelayed(slow, 25000);
+        web = new WebView(this);
+        layout.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        configure(web);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest req) {
                 return !req.isForMainFrame() || !trusted(req.getUrl());
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest req) {
-                return resource(req);
+                return resource(MainActivity.this, req);
+            }
+            @Override public boolean onRenderProcessGone(WebView w, RenderProcessGoneDetail detail) {
+                if (w == web) {
+                    disconnect();
+                    layout.removeView(w);
+                    web = null;
+                    w.destroy();
+                    if (failures++ == 0) showPage(false);
+                    else {
+                        loading.setVisibility(View.VISIBLE);
+                        slow.run();
+                    }
+                }
+                return true;
             }
             @Override public void onPageStarted(WebView w, String url, android.graphics.Bitmap icon) {
                 disconnect();
             }
             @Override public void onPageFinished(WebView w, String url) {
-                if (trusted(Uri.parse(url)) && w.getUrl() != null && trusted(Uri.parse(w.getUrl()))) connect();
+                if (w != web || !trusted(Uri.parse(url)) || w.getUrl() == null || !trusted(Uri.parse(w.getUrl()))) return;
+                connect();
+                verifyPage(w, 0);
             }
         });
-        web.loadUrl(ORIGIN + "/" + ("it.kaizen.SHOW_REMINDERS".equals(getIntent().getAction()) ? "?reminders=1" : ""));
+        web.loadUrl(ORIGIN + "/" + (reminders ? "?reminders=1" : ""));
+    }
+
+    private void verifyPage(WebView w, int attempt) {
+        if (w != web) return;
+        w.evaluateJavascript("!!document.querySelector('#root > *')", ready -> {
+            if (w != web) return;
+            if ("true".equals(ready)) {
+                loading.removeCallbacks(slow);
+                loading.setVisibility(View.GONE);
+            } else if (attempt < 40) w.postDelayed(() -> verifyPage(w, attempt + 1), 500);
+        });
     }
 
     @Override public void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if ("it.kaizen.SHOW_REMINDERS".equals(intent.getAction()))
+        if (web != null && "it.kaizen.SHOW_REMINDERS".equals(intent.getAction()))
             web.postWebMessage(new WebMessage("kaizen:open-reminders"), ORIGIN);
     }
 
@@ -205,7 +268,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+        if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed();
     }
     @Override public void onResume() {
         super.onResume();
@@ -214,7 +277,9 @@ public final class MainActivity extends Activity {
     @Override public void onDestroy() {
         if (test != null) test.removeCallbacks(update);
         disconnect();
-        web.destroy();
+        loading.removeCallbacks(slow);
+        if (web != null) { layout.removeView(web); web.destroy(); }
+        web = null;
         super.onDestroy();
     }
 }

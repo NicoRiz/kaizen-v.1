@@ -1,4 +1,5 @@
-import { androidShell, publishAndroidSchedule } from "./lib/androidReminders.js";
+import { refreshAndroid } from "./lib/androidRefresh.js";
+import { checkSignedUi, androidShell, publishAndroidSchedule } from "./lib/androidReminders.js";
 import { readCachedSupabaseSession, supabase } from "./lib/supabaseClient.js";
 import { bindAccountStorage } from "./utils/accountStorage.js";
 import { StrictMode } from "react";
@@ -27,7 +28,9 @@ function showStartMessage(text) {
   root.replaceChildren(status);
 }
 
-if (navigator.locks) {
+if (androidShell && new URLSearchParams(location.search).get("androidJob") === "1") {
+  refreshAndroid();
+} else if (navigator.locks) {
   let started = false;
   navigator.locks.request("kaizen:workspace-writer", async () => {
     started = true;
@@ -73,6 +76,7 @@ async function startAccount() {
   }
   if (owner) localStorage.setItem(marker, owner);
   else localStorage.removeItem(marker);
+  if (owner) void checkSignedUi(supabase);
   bindAccountStorage(owner || "signed-out", localStorage);
   supabase.auth.onAuthStateChange((event, session) => {
     if (event === "INITIAL_SESSION") return;

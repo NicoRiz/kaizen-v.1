@@ -52,7 +52,8 @@ public final class ReminderReceiver extends BroadcastReceiver {
             LocalTime start = LocalTime.parse(obj.getString("quietStart"));
             LocalTime end = LocalTime.parse(obj.getString("quietEnd"));
             prefs(c).edit().putStringSet("times", times).putString("start", start.toString())
-                    .putString("end", end.toString()).apply();
+                    .putString("end", end.toString())
+                    .putBoolean("remote", obj.optBoolean("remote", false)).apply();
             refresh(c);
         } catch (JSONException | DateTimeException ignored) {
             // A malformed frame must not replace a valid schedule.
@@ -61,6 +62,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
 
     static void refresh(Context c) {
         SharedPreferences p = prefs(c);
+        ScheduleJob.reconcile(c);
         AlarmManager alarm = c.getSystemService(AlarmManager.class);
         PendingIntent pending = PendingIntent.getBroadcast(c, 0, new Intent(c, ReminderReceiver.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);

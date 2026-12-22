@@ -807,7 +807,7 @@ export function useKaizenSync({ onReplaceData }) {
 
     setAuthError("");
     const credentials = { email, password };
-    const { error } =
+    const { data: authData, error } =
       mode === "signup"
         ? await supabase.auth.signUp(credentials)
         : await supabase.auth.signInWithPassword(credentials);
@@ -818,6 +818,7 @@ export function useKaizenSync({ onReplaceData }) {
       return false;
     }
 
+    if (mode === "signup" && !authData.session) return "confirm";
     return true;
   }
 

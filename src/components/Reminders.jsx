@@ -1,3 +1,4 @@
+import { supabaseConfig } from "../lib/supabaseClient.js";
 import { androidShell } from "../lib/androidReminders.js";
 import { pushAvailable, revokePush, syncPush } from "../lib/devicePush.js";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -194,7 +195,23 @@ function ReminderSettings({ settings, onSave, onBack, pushMessage }) {
           <button className="secondary-button" type="submit">Salva orario</button>
         </form>
       )}
-      {androidShell && <p>Usa “Avvisi Android” nella barra dell’app per consentire le notifiche locali. Dopo le modifiche da altri dispositivi riapri Kaizen per aggiornare gli orari.</p>}
+      {androidShell && <p>Usa “Avvisi Android” nella barra dell’app per consentire le notifiche locali. Le modifiche si aggiornano alla riapertura o con il controllo periodico, se disponibile.</p>}
+      {androidShell && supabaseConfig.isConfigured && <>
+        <label className="reminder-switch">
+          <span><strong>Controlla modifiche a app chiusa</strong><small>Android può controllare ogni 15 minuti o più, con rete disponibile. Se un avviso è imminente, riapri Kaizen.</small></span>
+          <input type="checkbox" checked={Boolean(settings.androidRefresh)} onChange={event => {
+            const androidRefresh = event.target.checked;
+            save(current => ({ ...current, androidRefresh }));
+          }} />
+        </label>
+        <label className="reminder-switch">
+          <span><strong>Eventi con orario</strong><small>Avvisa all’inizio anche per gli eventi aggiunti da altri dispositivi. Gli orari personalizzati hanno la precedenza.</small></span>
+          <input type="checkbox" checked={Boolean(settings.timedEvents)} onChange={event => {
+            const timedEvents = event.target.checked;
+            save(current => ({ ...current, timedEvents }));
+          }} />
+        </label>
+      </>}
       {!androidShell && pushAvailable && (
         <div className="reminder-system">
           <h3>Notifiche ad app chiusa</h3>
@@ -251,7 +268,9 @@ function ReminderDialog({ request, reminder, onClose, today }) {
     const ok = save(current => {
       const rules = { ...current.rules };
       if (rule) rules[key] = rule;
-      else delete rules[key];
+      else if (current.timedEvents && targets.get(key)?.kind === "event" && targets.get(key).item.startTime) {
+        rules[key] = { kind: "event", lead: 0, paused: true };
+      } else delete rules[key];
       return { ...current, rules };
     });
     if (ok) {
@@ -305,7 +324,8 @@ function ReminderDialog({ request, reminder, onClose, today }) {
           )}
           <section aria-label="Promemoria configurati">
             <h3>Configurati</h3>
-            {Object.keys(settings.rules).length === 0 ? <p>Nessun promemoria configurato.</p> : (
+            {settings.timedEvents && <p>Eventi con orario attivi. Per escluderne uno, configura un avviso e sospendilo.</p>}
+            {Object.keys(settings.rules).length === 0 ? <p>Nessun promemoria personalizzato.</p> : (
               <ul className="reminder-list">
                 {Object.entries(settings.rules).map(([key, rule]) => {
                   const target = targets.get(key);
