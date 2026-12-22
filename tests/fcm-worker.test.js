@@ -45,3 +45,17 @@ test("Only UNREGISTERED evicts a token. HTTP errors keep the lease eligible for 
     assert.equal(result.status,code==="UNREGISTERED"?204:503);
   }
 });
+
+test("An Android client can register before server authorization, with dispatch disarmed",async()=>{
+  let exchange=false;
+  const deps = {
+    config:()=>({...config(),senderConfigured:false}),
+    authenticate:async()=>true,
+    rpc:async()=>{exchange=true;},
+  };
+  const response=await handle(conf(),deps);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).senderConfigured,false);
+  assert.equal((await handle(send(),deps)).status,503);
+  assert.equal(exchange,false);
+});

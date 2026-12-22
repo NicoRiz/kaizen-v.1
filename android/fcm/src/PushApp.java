@@ -13,7 +13,7 @@ public final class PushApp extends Application {
         String sender = json.getString("sender");
         String app = json.getString("app");
         String key = json.getString("key");
-        if (!project.matches("[a-z][a-z0-9-]{4,29}") || !sender.matches("[0-9]{5,20}")
+        if (!"kaizen-sync-demo".equals(project) || !sender.matches("[0-9]{5,20}")
                 || !app.matches("1:" + sender + ":android:[a-f0-9]+") || !key.matches("AIza[\\w-]{35}"))
             throw new IllegalArgumentException();
         if (FirebaseApp.getApps(c).isEmpty()) {

@@ -42,7 +42,7 @@ async function openContext(phone) {
       return route.fulfill({body:read(path),contentType:type});
     }
     if (u.origin !== "https://botimqgumvrmpvfdtaqj.supabase.co") return route.abort();
-    if (u.pathname.endsWith("/kaizen-fcm/config")) return route.fulfill({json:{app:"fixture"}});
+    if (u.pathname.endsWith("/kaizen-fcm/config")) return route.fulfill({json:{app:"fixture",senderConfigured:true}});
     if (u.pathname.startsWith("/functions/")) return route.fulfill({json:{}});
     const req = route.request();
     const headers = {...req.headers(), apikey:"local-only"};

@@ -1,20 +1,24 @@
 # Promemoria Android su kaizen-test
 
-**Stato della prova** · Il progetto di test ha lo schema privato, pg_cron, pg_net e la funzione Edge `kaizen-fcm`. Il minuto ricorrente è disarmato. Nessun account Firebase collegato, nessun invio dal server. L’APK 3 è compilato con la stessa firma di prova della versione 2. Lasciare attiva la versione precedente durante la prova in corso. La [preview desktop 3](https://kaizen-v1-ao2ov2d7s-kaizen2.vercel.app/) è protetta e separata. Il canale di aggiornamento degli APK precedenti è invariato.
+[APK 3 di prova](https://kaizen-v1-cfywxrd4k-kaizen2.vercel.app/Kaizen-Sync-FCM-v3.apk) · [Desktop 3](https://kaizen-v1-ao2ov2d7s-kaizen2.vercel.app/)
 
-## Collegamento iniziale
+**Stato del collegamento** · Il proprietario ha registrato l’app Android su Firebase Spark. La versione 3 è firmata con lo stesso certificato della 2 e può aggiornarla. Non ripetere il test finché il client Android e il mittente non sono configurati e verificati. Il progetto Supabase kaizen-test ha già lo schema privato, pg_cron, pg_net e la funzione Edge kaizen-fcm. Il minuto di invio resta disattivato. Nessuna migrazione in produzione.
 
-Il primo passo del proprietario è registrare in [Firebase Console](https://console.firebase.google.com/) un’app Android di prova con il nome pacchetto esatto **it.kaizen.syncdemo** su un progetto gratuito Spark, senza fatturazione, Analytics o Cloud Functions. Non inviare file privati o chiavi in chat.
+## Configurazione Android
 
-Per completare il collegamento serve anche un’identità di invio. Chi amministra il progetto deve abilitare Firebase Cloud Messaging API v1 e predisporre nel solo progetto di test un account di servizio `kaizen-fcm-test` con il solo permesso `cloudmessaging.messages.create`. Niente ruolo Editor o Firebase Admin. Non usare identità di produzione. Se le chiavi sono vietate, fermarsi e usare un’identità gestita approvata. Non disattivare le protezioni.
-
-In un ambiente autorizzato con Supabase CLI già collegata, il responsabile dei segreti può caricare la configurazione in una sola operazione. Il comando richiede il file client Android e il JSON privato dell’identità limitata, conservati fuori dal repository.
+La configurazione pubblica del client viene caricata sul canale HTTPS autenticato di kaizen-test su consenso. Non occorre ricompilare l’APK per completare il trasferimento del file. Il pacchetto accetta esclusivamente il progetto kaizen-sync-demo. Lo script seguente verifica progetto, package, App ID Android e formato della chiave pubblica. Scrive solo i quattro identificativi client in un file privato fuori dal repository, senza stamparli.
 
 ```sh
-python3 scripts/configure-fcm-test.py ID_PROGETTO_TEST /percorso/privato/google-services.json /percorso/privato/service-account.json
+python3 scripts/firebase-client.py /percorso/privato/google-services.json /percorso/privato/client.ts
 ```
 
-Il comando prepara soltanto il secret Edge `KAIZEN_FCM_TEST` nel progetto di collaudo. L’app riceve dopo autenticazione solo i quattro identificativi del client Android. Il server usa OAuth a vita breve con ambito firebase.messaging. Nessuna chiave privata nel dispositivo. Revocare o ruotare l’identità di prova a fine collaudo.
+Distribuire sul solo progetto di test la funzione kaizen-fcm con index.ts, worker.js e il file generato come client.ts al posto del segnaposto vuoto. Non commettere la configurazione. Il client passa il token a una RPC vincolata alla sessione Supabase. Lo stato «Telefono registrato su Firebase» conferma il token e il salvataggio, senza dimostrare la ricezione. Durante questa modalità gli avvisi locali per le stesse regole sono sospesi. Per ripristinarli disattivare Push Android.
+
+## Autorizzazione del mittente
+
+Usare esclusivamente un’identità Google dedicata `kaizen-fcm-test` nel progetto di prova `kaizen-sync-demo`. Abilitare l’API Firebase Cloud Messaging v1. Assegnare all’identità un ruolo personalizzato con il solo permesso `cloudmessaging.messages.create`, senza ruoli Editor o amministrativi. Niente fatturazione o Cloud Functions.
+
+Se le politiche del progetto consentono chiavi di test, chi amministra i segreti salva direttamente il JSON della sola identità limitata nel [deposito dei segreti di kaizen-test](https://supabase.com/dashboard/project/botimqgumvrmpvfdtaqj/functions/secrets), nome `KAIZEN_FCM_SENDER`. Non copiarlo nella conversazione, nei sorgenti, nell’APK o in Vercel. Non utilizzare chiavi di produzione. Se le chiavi sono vietate fermarsi senza cambiare le protezioni. OAuth usa il solo ambito firebase.messaging. Revocare la credenziale al termine della prova.
 
 ## Attivazione e verifica dopo il collegamento
 
@@ -36,6 +40,6 @@ Le funzioni pubbliche di gestione richiedono JWT utente e controllo di propriet�
 - `android/build.sh --fcm-test` con le variabili della variante connessa, Gradle 8.11.1, JDK 21, SDK e Build Tools 35. La firma della v2 deve essere conservata fuori dal repository. L’APK ha versione 3 e UID applicativo invariato.
 - `npm test` e `node scripts/android-sync-check.mjs --fcm` per client, autenticazione e PostgREST su loopback con schema di prova e setup.sql. Porta nativa e token simulati.
 - `KAIZEN_FCM_LAB=/workspace/scratch/fcm node scripts/fcm-integration.mjs` con PostgreSQL 17 isolato su socket locale porta 55444, database integration, schema Supabase di laboratorio, pg_net e setup.sql. Il test annulla la transazione prima che la coda HTTP sia visibile. Verifica le 15:30 nel fuso di Roma, invalidazione, ripetizione e revoca. Il provider è simulato.
-- Per un ambiente test nuovo installare pg_net e pg_cron prima di setup.sql e distribuire index.ts e worker.js come funzione kaizen-fcm. In questo ambiente sono già predisposti. Nessuna migrazione automatica di produzione.
+- Per un ambiente test nuovo installare pg_net e pg_cron prima di setup.sql e distribuire index.ts, worker.js e il client.ts generato come funzione kaizen-fcm. In questo ambiente sono già predisposti. Nessuna migrazione automatica di produzione.
 
 [Firebase Android](https://firebase.google.com/docs/cloud-messaging/android/client) · [Priorità e limiti](https://firebase.google.com/docs/cloud-messaging/android/message-priority) · [HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api) · [Prezzi](https://firebase.google.com/pricing) · [Supabase Cron](https://supabase.com/docs/guides/functions/schedule-functions)

@@ -37,7 +37,11 @@ export function useSharedRules(settings, ready, save, current) {
       if (!valid()) return;
       if (!save(s => ({ ...s, rules, seeded:true, pendingRules:undefined }))) throw new Error("Storage");
       if (pendingRules) return; // Effect restarts with the acknowledged patch removed.
-      if (phone) await registerPhone(current.current, valid);
+      const senderReady = phone && await registerPhone(current.current, valid);
+      if (phone && valid() && !senderReady) {
+        setStatus("Telefono registrato su Firebase. Invii server non abilitati. Avvisi locali sospesi.");
+        return;
+      }
       if (valid()) setStatus(phone ? "Push Android registrato." : "Regole condivise salvate.");
     }
     navigator.locks.request("kaizen:fcm-settings", sync).catch(() => {

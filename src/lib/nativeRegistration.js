@@ -38,6 +38,7 @@ export async function registerPhone(settings, current) {
     p_config: { quiet, quietStart, quietEnd, timedEvents: Boolean(timedEvents) },
   });
   if (current()) await nativeRequest("arm", { binding });
+  return config.senderConfigured === true;
 }
 
 export async function revokePhone(logout = false) {

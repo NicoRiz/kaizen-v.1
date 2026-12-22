@@ -1,16 +1,24 @@
 import { importPKCS8, SignJWT } from "npm:jose@6.1.0";
+import { androidClient } from "./client.ts";
 import { handle } from "./worker.js";
 
 const url = "https://botimqgumvrmpvfdtaqj.supabase.co";
 const apikey = Deno.env.get("SUPABASE_ANON_KEY")!;
 const endpoint = "https://oauth2.googleapis.com/token";
 function config() {
-  const c = JSON.parse(Deno.env.get("KAIZEN_FCM_TEST") || "{}");
-  if (Deno.env.get("SUPABASE_URL") !== url || !/^[a-z][a-z0-9-]{4,29}$/.test(c.project) ||
-    !c.email?.endsWith("@" + c.project + ".iam.gserviceaccount.com") || !c.pem ||
-    !/^AIza[\w-]{35}$/.test(c.key) || !/^\d{5,20}$/.test(c.sender) ||
-    !c.app?.startsWith("1:" + c.sender + ":android:")) throw new Error("Disabled");
-  return c;
+  if (Deno.env.get("SUPABASE_URL") !== url) throw new Error("Disabled");
+  const old = JSON.parse(Deno.env.get("KAIZEN_FCM_TEST") || "{}");
+  const c = androidClient.app ? androidClient : old;
+  if (c.project !== "kaizen-sync-demo" || !/^AIza[\w-]{35}$/.test(c.key) ||
+      !/^\d{5,20}$/.test(c.sender) || !c.app?.startsWith("1:" + c.sender + ":android:"))
+    throw new Error("Android client unavailable");
+  const identity = JSON.parse(Deno.env.get("KAIZEN_FCM_SENDER") || "{}");
+  const email = identity.client_email ?? old.email;
+  const pem = identity.private_key ?? old.pem;
+  const senderConfigured = (identity.project_id ?? old.project) === c.project &&
+    email === "kaizen-fcm-test@" + c.project + ".iam.gserviceaccount.com" &&
+    Boolean(pem?.startsWith("-----BEGIN PRIVATE KEY-----"));
+  return { ...c, senderConfigured, email, pem };
 }
 async function authenticate(authorization: string | null) {
   if (!authorization?.startsWith("Bearer ")) return false;
@@ -26,7 +34,8 @@ async function rpc(name: string, body: object) {
   return response.status === 204 ? null : response.json();
 }
 async function accessToken() {
-  const { email, pem } = config();
+  const { email, pem, senderConfigured } = config();
+  if (!senderConfigured) throw new Error("Sender unavailable");
   const assertion = await new SignJWT({ scope:"https://www.googleapis.com/auth/firebase.messaging" })
     .setProtectedHeader({ alg:"RS256" }).setIssuer(email).setAudience(endpoint).setIssuedAt()
     .setExpirationTime("5m").sign(await importPKCS8(pem,"RS256"));

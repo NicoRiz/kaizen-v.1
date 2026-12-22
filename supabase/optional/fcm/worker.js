@@ -16,13 +16,14 @@ export async function handle(request, { config, authenticate, rpc, accessToken, 
       if (request.method === "OPTIONS") return end(204);
       if (request.method !== "POST") return end(405);
       if (!await authenticate(request.headers.get("authorization"))) return end(401);
-      const { project, sender, app, key } = config();
-      return Response.json({ project, sender, app, key }, { headers });
+      const { project, sender, app, key, senderConfigured } = config();
+      return Response.json({ project, sender, app, key, senderConfigured }, { headers });
     }
     if (!path.endsWith("/send") || request.method !== "POST") return end(404);
     const { ticket } = await request.json();
     if (!uuid.test(ticket)) return end(403);
-    const { project } = config();
+    const { project, senderConfigured } = config();
+    if (senderConfigured === false) return end(503);
     const job = await rpc("exchange", { p_ticket:ticket });
     if (!job) return end(204);
     const oauth = await accessToken();
