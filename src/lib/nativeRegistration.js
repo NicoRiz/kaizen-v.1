@@ -4,7 +4,7 @@ import { storageOwner } from "../utils/accountStorage.js";
 import { readStorage, writeStorage } from "../utils/storage.js";
 import { REMINDER_STORAGE_KEY } from "./reminders.js";
 
-export const sharingAvailable = Boolean(import.meta.env.KAIZEN_TEST_REV >= 3 && supabase);
+export const sharingAvailable = Boolean((import.meta.env.KAIZEN_TEST_REV >= 3 || import.meta.env.KAIZEN_NATIVE_PUSH) && supabase);
 const bindingKey = "kaizen:v1:fcm-binding";
 
 async function ownerCheck() {

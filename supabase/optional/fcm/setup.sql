@@ -1,19 +1,22 @@
--- Test project only. No change to kaizen_records or to its RLS/version policy.
+-- Source points to the lab. Production uses only the assembled release. No change to kaizen_records or to its RLS/version policy.
 begin;
 create schema kaizen_fcm;
 revoke all on schema kaizen_fcm from public, anon, authenticated;
 create table kaizen_fcm.preferences (
-  owner uuid primary key references auth.users(id) on delete cascade,
+  owner uuid primary key,
   rules jsonb not null default '{}'
 );
 create table kaizen_fcm.devices (
   device uuid primary key,
-  owner uuid not null references auth.users(id) on delete cascade,
+  owner uuid not null,
   session_id uuid not null,
-  token text unique not null,
+  token text unique,
+  revoked_at timestamptz,
+  check ((token is null) = (revoked_at is not null)),
   zone text not null,
   config jsonb not null,
   enrolled timestamptz not null default now(),
+  attempted_at timestamptz,
   delivered jsonb not null default '{}',
   batch jsonb, delivery uuid, ticket uuid unique, receipt uuid unique, confirmed boolean default false, expires timestamptz
 );
@@ -29,7 +32,8 @@ declare
   uid uuid := auth.uid();
   k text; r jsonb; result jsonb;
 begin
-  if not exists(select from auth.sessions where id=(auth.jwt()->>'session_id')::uuid and user_id=uid)
+  if not exists(select from auth.sessions where id=(auth.jwt()->>'session_id')::uuid and user_id=uid
+      and (not_after is null or not_after>now()))
     or jsonb_typeof(p_patch) is distinct from 'object' or length(p_patch::text)>65536
     then raise exception 'Invalid patch'; end if;
   for k,r in select * from jsonb_each(p_patch) loop
@@ -62,7 +66,7 @@ declare
   uid uuid := auth.uid();
   sid uuid := (auth.jwt()->>'session_id')::uuid;
 begin
-  if not exists(select from auth.sessions where user_id=uid and id=sid)
+  if not exists(select from auth.sessions where user_id=uid and id=sid and (not_after is null or not_after>now()))
     or p_device is null or length(p_token) not between 40 and 4096 or coalesce(p_token,'') !~ '^[A-Za-z0-9:_-]+$'
     or not exists(select from pg_catalog.pg_timezone_names where name=p_zone)
     or jsonb_typeof(p_config) is distinct from 'object'
@@ -74,18 +78,22 @@ begin
     or coalesce(p_config->>'quietStart','') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
     or coalesce(p_config->>'quietEnd','') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
   then raise exception 'Invalid registration'; end if;
-  if not exists(select from kaizen_fcm.devices where owner=uid and device=p_device)
-    and (select count(*) from kaizen_fcm.devices where owner=uid)>=8 then raise exception 'Device limit'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(uid::text, 0));
+  if not exists(select from kaizen_fcm.devices where owner=uid and device=p_device and revoked_at is null)
+    and (select count(*) from kaizen_fcm.devices where owner=uid and revoked_at is null)>=8 then raise exception 'Device limit'; end if;
   insert into kaizen_fcm.devices as d(device,owner,session_id,token,zone,config)
     values(p_device,uid,sid,p_token,p_zone,p_config)
-    on conflict(device) do update set token=excluded.token, session_id=sid,zone=p_zone,config=p_config
+    on conflict(device) do update set token=excluded.token, session_id=sid,zone=p_zone,config=p_config,
+      enrolled=case when d.revoked_at is null then d.enrolled else now() end, revoked_at=null
     where d.owner=uid;
   if not found then raise exception 'Invalid device'; end if;
 exception when unique_violation then raise exception 'Invalid registration';
 end $$;
 create function public.kaizen_fcm_revoke(p_device uuid)
 returns void language sql security definer set search_path='' as $$
-  delete from kaizen_fcm.devices where owner=auth.uid() and device=p_device;
+  update kaizen_fcm.devices set revoked_at=now(), token=null, batch=null, delivery=null, ticket=null, receipt=null, expires=null, confirmed=false
+    where owner=auth.uid() and device=p_device and revoked_at is null
+      and exists(select from auth.sessions where id=(auth.jwt()->>'session_id')::uuid and user_id=auth.uid());
 $$;
 
 create function kaizen_fcm.due(d kaizen_fcm.devices, instant timestamptz)
@@ -100,7 +108,7 @@ declare
   scheduled timestamptz;
   result jsonb := '{}';
 begin
-  if not exists(select from auth.sessions where id=d.session_id and user_id=d.owner
+  if d.revoked_at is not null or not exists(select from auth.sessions where id=d.session_id and user_id=d.owner
     and (not_after is null or not_after > instant)) then return result; end if;
   if d.config->>'quiet'='true' and (
     (starts < ends and local_now::time >= starts and local_now::time < ends)
@@ -167,7 +175,7 @@ begin
   return result;
 end $$;
 
--- A ticket travels only to the fixed test worker. Exchange once after checking
+-- A ticket travels only to the fixed worker. Exchange once after checking
 -- current rows again, including moves/cancellations while the HTTP call waited.
 create function public.kaizen_fcm_exchange(p_ticket uuid)
 returns jsonb language plpgsql security definer set search_path='' as $$
@@ -194,25 +202,32 @@ create function public.kaizen_fcm_finish(p_receipt uuid,p_status int)
 returns void language plpgsql security definer set search_path='' as $$
 begin
   if p_status=410 then
-    delete from kaizen_fcm.devices where receipt=p_receipt;
+    update kaizen_fcm.devices set revoked_at=now(), token=null, batch=null, delivery=null, ticket=null, receipt=null, expires=null, confirmed=false
+      where receipt=p_receipt and confirmed and expires>clock_timestamp();
   elsif p_status=200 then
     update kaizen_fcm.devices set delivered=delivered||batch,batch=null,receipt=null,expires=null
-      where receipt=p_receipt;
+      where receipt=p_receipt and confirmed and expires>clock_timestamp();
   end if;
 end $$;
 
 create function kaizen_fcm.tick() returns void language plpgsql set search_path='' as $$
-declare d kaizen_fcm.devices; pending jsonb; nonce uuid;
+declare d kaizen_fcm.devices; pending jsonb; nonce uuid; dispatched int := 0;
 begin
-  delete from kaizen_fcm.devices expired where not exists(select from auth.sessions s where s.id=expired.session_id and s.user_id=expired.owner);
-  for d in select * from kaizen_fcm.devices where expires is null or expires<now() for update skip locked loop
+  update kaizen_fcm.devices expired set revoked_at=now(), token=null, batch=null, delivery=null, ticket=null, receipt=null, expires=null, confirmed=false
+    where revoked_at is null and not exists(select from auth.sessions s
+      where s.id=expired.session_id and s.user_id=expired.owner and (s.not_after is null or s.not_after>now()));
+  for d in select * from kaizen_fcm.devices where revoked_at is null and (expires is null or expires<now())
+    order by attempted_at nulls first, device for update skip locked loop
     pending := kaizen_fcm.due(d,now());
     if pending='{}' then continue; end if;
     nonce := gen_random_uuid();
-    update kaizen_fcm.devices set batch=pending,ticket=nonce,receipt=null,confirmed=false,expires=now()+interval '50 seconds',
+    update kaizen_fcm.devices set attempted_at=now(),batch=pending,ticket=nonce,receipt=null,confirmed=false,expires=now()+interval '50 seconds',
       delivery=case when batch=pending then delivery else gen_random_uuid() end where device=d.device;
     perform net.http_post(url:='https://botimqgumvrmpvfdtaqj.supabase.co/functions/v1/kaizen-fcm/send',
       body:=jsonb_build_object('ticket',nonce),timeout_milliseconds:=20000);
+    -- Bound scheduler invocations, including retries. Defer overflow fairly.
+    dispatched := dispatched + 1;
+    exit when dispatched >= 8;
   end loop;
 end $$;
 revoke all on all functions in schema kaizen_fcm from public,anon,authenticated;

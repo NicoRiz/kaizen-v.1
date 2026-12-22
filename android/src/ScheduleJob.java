@@ -65,7 +65,7 @@ public final class ScheduleJob extends JobService {
                     return true;
                 }
                 @Override public void onPageFinished(WebView w, String url) {
-                    if (active == null || w != view || !url.equals(BuildOrigin.HTTPS + "/?androidJob=1")) return;
+                    if (active == null || w != view || !url.equals(BuildOrigin.HTTPS + BuildOrigin.ENTRY + "?androidJob=1")) return;
                     WebMessagePort[] pair = w.createWebMessageChannel();
                     port = pair[0];
                     port.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
@@ -86,7 +86,7 @@ public final class ScheduleJob extends JobService {
                     w.postWebMessage(new WebMessage("kaizen:schedules:v1", new WebMessagePort[]{pair[1]}), MainActivity.ORIGIN);
                 }
             });
-            view.loadUrl(BuildOrigin.HTTPS + "/?androidJob=1");
+            view.loadUrl(BuildOrigin.HTTPS + BuildOrigin.ENTRY + "?androidJob=1");
         } catch (RuntimeException unavailable) { finish(true); }
     }
 

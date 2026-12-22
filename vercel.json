@@ -1,3 +1,22 @@
 {
-  "buildCommand": "KAIZEN_VERCEL_BUILD=1 npm run build"
+  "buildCommand": "KAIZEN_VERCEL_BUILD=1 npm run build",
+  "headers": [
+    {
+      "source": "/kaizen-android.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        }
+      ]
+    }
+  ]
 }

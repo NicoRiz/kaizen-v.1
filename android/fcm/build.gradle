@@ -2,20 +2,23 @@ plugins { id 'com.android.application' version '8.9.2' }
 
 def stage = file(providers.gradleProperty('stage').get())
 layout.buildDirectory.set(new File(stage, 'build'))
+def prod = providers.gradleProperty('production').get().toBoolean()
+def appId = prod ? 'it.kaizen.android' : 'it.kaizen.syncdemo'
+def releaseCode = providers.gradleProperty('code').get().toInteger()
 android {
-    namespace 'it.kaizen.syncdemo'
+    namespace appId
     compileSdk 35
     defaultConfig {
-        applicationId 'it.kaizen.syncdemo'
+        applicationId appId
         minSdk 28
         targetSdk 35
-        versionCode 3
-        versionName '0.3-test'
+        versionCode releaseCode
+        versionName prod ? "1.${releaseCode}" : '0.3-test'
     }
     sourceSets {
         main {
             manifest.srcFile new File(stage, 'AndroidManifest.xml')
-            java.srcDirs = ['src', new File(stage, 'src')]
+            java.srcDirs = [new File(stage, 'src')]
             res.srcDirs = [new File(stage, 'res')]
             assets.srcDirs = [new File(stage, 'web')]
         }

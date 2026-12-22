@@ -9,7 +9,7 @@ import java.time.*;
 import java.util.*;
 import org.json.*;
 
-// Only the dedicated signed test shell compiles this service.
+// FCM shells only. Registration requires Android consent and a verified web session.
 public final class NativePush extends FirebaseMessagingService {
     static final String UA = " KaizenFCM/1";
     private static int generation;

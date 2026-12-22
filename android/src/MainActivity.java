@@ -30,14 +30,15 @@ public final class MainActivity extends Activity {
     private final Runnable update = () -> render();
 
     private static boolean trusted(Uri uri) {
-        return "https".equals(uri.getScheme()) && ORIGIN.getEncodedAuthority().equals(uri.getEncodedAuthority());
+        return "https".equals(uri.getScheme()) && ORIGIN.getEncodedAuthority().equals(uri.getEncodedAuthority())
+                && BuildOrigin.ENTRY.equals(uri.getEncodedPath());
     }
 
     static WebResourceResponse resource(Context context, WebResourceRequest req) {
         Uri uri = req.getUrl();
         if (BuildOrigin.CONNECTED && !req.isForMainFrame() && !BuildOrigin.API.isEmpty() &&
                 uri.toString().startsWith(BuildOrigin.API + "/")) return null;
-        if (BuildOrigin.BUNDLED && trusted(uri) && "GET".equals(req.getMethod())) {
+        if (BuildOrigin.BUNDLED && "https".equals(uri.getScheme()) && ORIGIN.getEncodedAuthority().equals(uri.getEncodedAuthority()) && "GET".equals(req.getMethod())) {
             String path = uri.getPath();
             if ("/".equals(path)) path = "/index.html";
             if (path != null && path.matches("/(assets/)?[a-zA-Z0-9_\\-]+\\.[a-zA-Z0-9]+")) {
@@ -54,7 +55,9 @@ public final class MainActivity extends Activity {
             }
         }
         if (!BuildOrigin.BUNDLED && "https".equals(uri.getScheme()) &&
-                (!req.isForMainFrame() || trusted(uri))) return null;
+                ORIGIN.getEncodedAuthority().equals(uri.getEncodedAuthority()) &&
+                (trusted(uri) || (!req.isForMainFrame() && uri.getEncodedPath().matches(
+                  "/(assets/)?[a-zA-Z0-9_\\-]+[.](js|css|png|svg|webmanifest|woff2?)")))) return null;
         return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
                 Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
     }
@@ -71,7 +74,7 @@ public final class MainActivity extends Activity {
         channel.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
             @Override public void onMessage(WebMessagePort source, WebMessage msg) {
                 if (channel == pair[0] && web.getUrl() != null && trusted(Uri.parse(web.getUrl()))) {
-                    if (BuildOrigin.CONNECTED && msg.getData() != null && msg.getData().startsWith("bundle:")) {
+                    if (BuildOrigin.REVISION > 0 && msg.getData() != null && msg.getData().startsWith("bundle:")) {
                         String frame = msg.getData().substring(7);
                         new Thread(() -> WebBundle.install(getApplicationContext(), frame)).start();
                         return;
@@ -183,11 +186,26 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView w, String url) {
                 if (w != web || !trusted(Uri.parse(url)) || w.getUrl() == null || !trusted(Uri.parse(w.getUrl()))) return;
-                connect();
-                verifyPage(w, 0);
+                if (BuildOrigin.BUNDLED) {
+                    connect();
+                    verifyPage(w, 0);
+                    return;
+                }
+                w.evaluateJavascript("!!document.querySelector('meta[name=kaizen-android][content=\"1\"]')", published -> {
+                    if (w != web || w.getUrl() == null || !trusted(Uri.parse(w.getUrl()))) return;
+                    if ("true".equals(published)) {
+                        connect();
+                        verifyPage(w, 0);
+                    } else {
+                        loading.removeCallbacks(slow);
+                        loading.setText("Versione Android non disponibile. Tocca per riprovare.");
+                        loading.setOnClickListener(v -> recreate());
+                        w.setVisibility(View.GONE);
+                    }
+                });
             }
         });
-        web.loadUrl(ORIGIN + "/" + (reminders ? "?reminders=1" : ""));
+        web.loadUrl(ORIGIN + BuildOrigin.ENTRY + (reminders ? "?reminders=1" : ""));
     }
 
     private void verifyPage(WebView w, int attempt) {

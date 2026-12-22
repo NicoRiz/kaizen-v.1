@@ -2,21 +2,22 @@ import { importPKCS8, SignJWT } from "npm:jose@6.1.0";
 import { androidClient } from "./client.ts";
 import { handle } from "./worker.js";
 
-const url = "https://botimqgumvrmpvfdtaqj.supabase.co";
+import { profile } from "./profile.js";
+
+const url = profile.api;
 const apikey = Deno.env.get("SUPABASE_ANON_KEY")!;
 const endpoint = "https://oauth2.googleapis.com/token";
 function config() {
   if (Deno.env.get("SUPABASE_URL") !== url) throw new Error("Disabled");
-  const old = JSON.parse(Deno.env.get("KAIZEN_FCM_TEST") || "{}");
-  const c = androidClient.app ? androidClient : old;
-  if (c.project !== "kaizen-sync-demo" || !/^AIza[\w-]{35}$/.test(c.key) ||
+  const c = androidClient;
+  if (c.project !== profile.project || !/^AIza[\w-]{35}$/.test(c.key) ||
       !/^\d{5,20}$/.test(c.sender) || !c.app?.startsWith("1:" + c.sender + ":android:"))
     throw new Error("Android client unavailable");
   const identity = JSON.parse(Deno.env.get("KAIZEN_FCM_SENDER") || "{}");
-  const email = identity.client_email ?? old.email;
-  const pem = identity.private_key ?? old.pem;
-  const senderConfigured = (identity.project_id ?? old.project) === c.project &&
-    email === "kaizen-fcm-test@" + c.project + ".iam.gserviceaccount.com" &&
+  const email = identity.client_email;
+  const pem = identity.private_key;
+  const senderConfigured = identity.project_id === c.project &&
+    email === profile.identity + "@" + c.project + ".iam.gserviceaccount.com" &&
     Boolean(pem?.startsWith("-----BEGIN PRIVATE KEY-----"));
   return { ...c, senderConfigured, email, pem };
 }

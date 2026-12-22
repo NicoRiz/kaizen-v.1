@@ -105,7 +105,7 @@ try {
     await auth(owner);
     await sql`select kaizen_fcm_revoke(${binding})`;
     await sql`reset role`;
-    assert.equal((await sql`select * from kaizen_fcm.devices`).length,0);
+    assert.equal((await sql`select * from kaizen_fcm.devices where revoked_at is null or token is not null`).length,0);
     console.log("PASS real SQL tick, stale lease invalidation, simulated FCM retry/dedup, device revocation");
     throw rollback;
   });

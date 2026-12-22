@@ -1,4 +1,5 @@
-const origin = "https://appassets.androidplatform.net";
+import { profile } from "./profile.js";
+const { origin, packageName } = profile;
 const headers = {
   "Access-Control-Allow-Origin":origin,
   "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info",
@@ -17,7 +18,7 @@ export async function handle(request, { config, authenticate, rpc, accessToken, 
       if (request.method !== "POST") return end(405);
       if (!await authenticate(request.headers.get("authorization"))) return end(401);
       const { project, sender, app, key, senderConfigured } = config();
-      return Response.json({ project, sender, app, key, senderConfigured }, { headers });
+      return Response.json({ project, sender, app, key, senderConfigured, packageName }, { headers });
     }
     if (!path.endsWith("/send") || request.method !== "POST") return end(404);
     const { ticket } = await request.json();
@@ -37,7 +38,7 @@ export async function handle(request, { config, authenticate, rpc, accessToken, 
       headers:{ Authorization:"Bearer " + oauth, "Content-Type":"application/json" },
       body:JSON.stringify({message:{
         token,
-        android:{ priority:"high", ttl:"90s", restricted_package_name:"it.kaizen.syncdemo" },
+        android:{ priority:"high", ttl:"90s", restricted_package_name:packageName },
         data:{ binding, delivery, zone, until:String(now()+90000) },
       }}),
     });

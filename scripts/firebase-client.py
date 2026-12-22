@@ -5,16 +5,16 @@ from pathlib import Path
 import re
 import sys
 
-def extract(path):
+def extract(path, project="kaizen-sync-demo", package="it.kaizen.syncdemo"):
     root = Path(__file__).resolve().parents[1]
     if path.resolve().is_relative_to(root) or path.stat().st_size > 262144:
         raise ValueError()
     data = json.loads(path.read_text(encoding="utf-8"))
     info = data["project_info"]
-    if "private_key" in data or "client_email" in data or info["project_id"] != "kaizen-sync-demo":
+    if "private_key" in data or "client_email" in data or info["project_id"] != project:
         raise ValueError()
     client, = [item for item in data["client"]
-               if item["client_info"]["android_client_info"]["package_name"] == "it.kaizen.syncdemo"]
+               if item["client_info"]["android_client_info"]["package_name"] == package]
     sender = str(info["project_number"])
     app = client["client_info"]["mobilesdk_app_id"]
     key = client["api_key"][0]["current_key"]

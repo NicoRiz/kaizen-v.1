@@ -15,7 +15,7 @@ test("FCM config only returns public Android identifiers to a valid session on t
   assert.equal((await handle(conf("https://other.invalid"),deps)).status,403);
   assert.equal((await handle(conf(),{config, authenticate:async()=>false})).status,401);
   const reply = await handle(conf(),deps);
-  assert.deepEqual(await reply.json(),{project:"isolated",sender:"fixture",app:"fixture",key:"client"});
+  assert.deepEqual(await reply.json(),{project:"isolated",sender:"fixture",app:"fixture",key:"client",packageName:"it.kaizen.syncdemo"});
   assert.equal(reply.headers.get("cache-control"),"private, no-store");
 });
 

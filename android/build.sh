@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Local-only APK by default. A hosted build requires an explicit trusted origin
-# and external signing configuration. Never reuse the test application ID.
+# Release compilation is unsigned. Only the separate offline signer sees a key.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
@@ -21,20 +20,27 @@ connected=false
 api=
 revision=0
 fcm=false
+release=false
+entry=/
+case ${1:-} in
+  ""|--connected-test|--fcm-test|--release) ;;
+  *) echo "Expected --release, --connected-test or --fcm-test" >&2; exit 2 ;;
+esac
 if [[ ${1:-} = --fcm-test ]]; then
   fcm=true
   export UI_REVISION=3 VERSION_CODE=3
   set -- --connected-test
 fi
-if [[ ${1:-} = --hosted ]]; then
-  [[ ${KAIZEN_ORIGIN:?} =~ ^https://[a-z0-9.-]+[.][a-z]+$ ]]
-  origin=$KAIZEN_ORIGIN
-  pkg=it.kaizen.android
+if [[ ${1:-} = --release ]]; then
+  [[ $# == 1 && -z ${SIGNING_PASSWORD:-} && -z ${SIGNING_STORE:-} ]] || exit 2
+  release=true
+  fcm=true
+  read -r pkg VERSION_CODE origin api entry < <(python3 -c 'import json; profile=json.load(open("android/release.json")); print(*[profile[k] for k in ("package","versionCode","origin","api","entry")])')
+  [[ $pkg == it.kaizen.android && $VERSION_CODE =~ ^[1-9][0-9]{0,8}$ &&
+     $origin == https://kaizen-v1-one.vercel.app && $api == https://pflxqxkevdgflcvlebgy.supabase.co && $entry == /kaizen-android.html ]]
   name=Kaizen
   bundled=false
   connected=true
-  : "${SIGNING_STORE:?}" "${SIGNING_PASSWORD:?}" "${VERSION_CODE:?}"
-  [[ $VERSION_CODE =~ ^[1-9][0-9]*$ ]]
   sed -i "s/it.kaizen.collaudo/$pkg/g;s/Kaizen Prova/Kaizen/g;s/versionCode=\"1\"/versionCode=\"$VERSION_CODE\"/;s/0.1-test/1.$VERSION_CODE/" "$out"/{AndroidManifest.xml,src/*.java}
   sed -i '/<uses-sdk/a\    <uses-permission android:name="android.permission.INTERNET" />' "$out/AndroidManifest.xml"
 else
@@ -68,12 +74,14 @@ if [[ $revision != 0 ]]; then
   python3 android/updates/pack.py "$out/web" "$revision" "$api" "$SIGNING_STORE" > "$out/bundle.txt"
   echo "Web: $out/web"
 fi
-echo "package $pkg; final class BuildOrigin { static final String HTTPS = \"$origin\"; static final boolean BUNDLED = $bundled; static final boolean CONNECTED = $connected; static final String API = \"$api\"; static final int REVISION = $revision; }" > "$out/src/BuildOrigin.java"
+echo "package $pkg; final class BuildOrigin { static final String ENTRY = \"$entry\"; static final String HTTPS = \"$origin\"; static final boolean BUNDLED = $bundled; static final boolean CONNECTED = $connected; static final String API = \"$api\"; static final int REVISION = $revision; }" > "$out/src/BuildOrigin.java"
 if $fcm; then
-  name=Kaizen-Sync-FCM
-  mv "$out/src/NativePush.java" "$out/disabled.stub"
-  sed -i 's/ android:debuggable="false"//; s/ package="it.kaizen.syncdemo"//; /<application /s/<application /<application android:name=".PushApp" /; /<activity /i\        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />\n        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />\n        <service android:name=".NativePush" android:exported="false"><intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter></service>' "$out/AndroidManifest.xml"
-  gradle -p android/fcm -Pstage="$out" assembleRelease
+  if ! $release; then name=Kaizen-Sync-FCM; fi
+  for src in android/fcm/src/*.java; do
+    sed "s/it[.]kaizen[.]syncdemo/$pkg/g" "$src" > "$out/src/${src##*/}"
+  done
+  sed -i 's/ android:debuggable="false"//; s/ package="it.kaizen.[a-z]*"//; /<application /s/<application /<application android:name=".PushApp" /; /<activity /i\        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />\n        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />\n        <service android:name=".NativePush" android:exported="false"><intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter></service>' "$out/AndroidManifest.xml"
+  gradle ${GRADLE_OFFLINE:+--offline} -p android/fcm -Pstage="$out" -Pproduction="$release" -Pcode="$VERSION_CODE" assembleRelease
   cp "$out/build/outputs/apk/release/"*-unsigned.apk "$out/aligned.apk"
 else
 "$tools/aapt2" compile --dir "$out/res" -o "$out/res.zip"
@@ -84,6 +92,12 @@ java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 8 -target 
 "$tools/d8" --min-api 28 --lib "$jar" --output "$out/dex" "$out/classes/${pkg//.//}/"*.class
 (cd "$out/dex" && zip -q "$out/app.apk" classes.dex)
 "$tools/zipalign" -f 4 "$out/app.apk" "$out/aligned.apk"
+fi
+if $release; then
+  python3 android/verify-release.py apk "$out/aligned.apk"
+  cp "$out/aligned.apk" "$out/Kaizen-unsigned.apk"
+  sha256sum "$out/Kaizen-unsigned.apk"
+  exit 0
 fi
 "$tools/apksigner" sign --ks "$SIGNING_STORE" --ks-pass env:SIGNING_PASSWORD --out "$out/$name.apk" "$out/aligned.apk"
 "$tools/apksigner" verify --verbose "$out/$name.apk"

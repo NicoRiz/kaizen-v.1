@@ -1,0 +1,7 @@
+{
+  "package": "it.kaizen.android",
+  "versionCode": 1,
+  "origin": "https://kaizen-v1-one.vercel.app",
+  "api": "https://pflxqxkevdgflcvlebgy.supabase.co",
+  "entry": "/kaizen-android.html"
+}

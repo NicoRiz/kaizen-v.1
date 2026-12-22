@@ -48,7 +48,7 @@ Le modifiche a eventi, azioni, progetti e abitudini ricostruiscono il piano. Per
 
 Con JDK 21, Android SDK Platform 35, Build Tools 35.0.0, Node, zip e OpenSSL installati, eseguire `npm ci` e `ANDROID_HOME=/percorso/sdk android/build.sh`. Il risultato è `outputs/Kaizen-Prova.apk`. Se mancano `TEST_STORE` e `TEST_PASSWORD` viene creata una firma effimera. Per aggiornare in-place servono la stessa identità di firma e un codice versione compatibile. Mantenere file di firma e password fuori dal repository e dalla distribuzione. Condividere esclusivamente l’APK firmato.
 
-Per una futura versione connessa, `android/build.sh --hosted` richiede un dominio HTTPS fidato in `KAIZEN_ORIGIN` senza slash finale, un archivio di firma separato in `SIGNING_STORE`, il relativo `SIGNING_PASSWORD` e un `VERSION_CODE` crescente. È un pacchetto distinto, `it.kaizen.android`. Carica Kaizen dal dominio compilato, con la sessione utente e il protocollo di sincronizzazione del sito. Le modifiche React arrivano al caricamento online successivo al rilascio approvato. Per modificare il codice nativo occorre distribuire un aggiornamento Android firmato con la stessa chiave. Questa variante non è stata pubblicata e deve essere collaudata con account isolato prima dell’uso.
+La versione definitiva usa `android/build.sh --release` e il pacchetto separato `it.kaizen.android`. Seguire la [procedura di firma e pubblicazione](../docs/android-release.md). Le istruzioni di collaudo precedenti restano solo come riferimento.
 
 ## Verifiche
 

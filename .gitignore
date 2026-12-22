@@ -16,3 +16,8 @@ visual-check-results.json
 google-services.json
 *firebase-adminsdk*.json
 *service-account*.json
+*.p12
+*.jks
+*.keystore
+*.pk8
+*.pem
