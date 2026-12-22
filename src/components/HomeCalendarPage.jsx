@@ -1,14 +1,13 @@
-import BottomNav from "./BottomNav.jsx";
 import CalendarPanel from "./CalendarPanel.jsx";
 import HomeSectionNav from "./HomeSectionNav.jsx";
 import { formatDisplayDate } from "../utils/date.js";
 
 export default function HomeCalendarPage({
-  activeSection,
   calendarItems,
   date,
   onDeleteCalendarItem,
   onNavigate,
+  onOpenReminder,
   onSaveCalendarItem,
   onScheduleTask,
 }) {
@@ -18,7 +17,7 @@ export default function HomeCalendarPage({
         <header className="topbar section-topbar">
           <div>
             <p className="eyebrow">{formatDisplayDate(date)}</p>
-            <h1>Home</h1>
+            <h1>Calendario</h1>
           </div>
         </header>
 
@@ -28,6 +27,7 @@ export default function HomeCalendarPage({
           initialView="month"
           items={calendarItems}
           onDeleteItem={onDeleteCalendarItem}
+          onOpenReminder={onOpenReminder}
           onSaveItem={onSaveCalendarItem}
           onScheduleTask={onScheduleTask}
           today={date}
@@ -43,8 +43,6 @@ export default function HomeCalendarPage({
           </button>
         </div>
       </main>
-
-      <BottomNav activeSection={activeSection} onNavigate={onNavigate} />
     </div>
   );
 }

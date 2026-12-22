@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { WEEK_DAYS, dateKey } from "../utils/date.js";
 import { formatNumber } from "../lib/habits.js";
-import BottomNav from "./BottomNav.jsx";
 import { AreaBadge } from "./ProgressUi.jsx";
 
 function emptyHabit(today) {
@@ -240,12 +239,12 @@ function LogModal({ habit, log, onClose, onDelete, onSubmit }) {
 }
 
 export default function HabitsPage({
-  activeSection,
   areas,
   habits,
   logs,
   onDeleteLog,
   onNavigate,
+  onOpenReminder,
   onSaveHabit,
   onSaveLog,
   onSetHabitStatus,
@@ -304,6 +303,9 @@ export default function HabitsPage({
                     </div>
 
                     <div className="habit-actions">
+                      {habit.status === "active" && onOpenReminder && (
+                        <button className="secondary-button" type="button" onClick={() => onOpenReminder("habits", habit.id)}>Configura promemoria</button>
+                      )}
                       {habit.status === "active" && <button className="secondary-button" onClick={() => onSetHabitStatus(habit.id, "paused")} type="button">Pausa</button>}
                       {habit.status === "paused" && <button className="secondary-button" onClick={() => onSetHabitStatus(habit.id, "active")} type="button">Riattiva</button>}
                       {habit.status !== "archived" && <button className="secondary-button" onClick={() => onSetHabitStatus(habit.id, "archived")} type="button">Archivia</button>}
@@ -332,8 +334,6 @@ export default function HabitsPage({
           )}
         </section>
       </main>
-
-      <BottomNav activeSection={activeSection} onNavigate={onNavigate} />
 
       {editingHabit && <HabitModal areas={areas} habit={editingHabit} onClose={() => setEditingHabit(null)} onSubmit={(input) => { onSaveHabit(input); setEditingHabit(null); }} projects={projects} today={today} />}
       {editingLog && <LogModal habit={editingLog.habit} log={editingLog.log} onClose={() => setEditingLog(null)} onDelete={(logId) => { onDeleteLog(logId); setEditingLog(null); }} onSubmit={(input) => { onSaveLog(editingLog.habit.id, input); setEditingLog(null); }} />}

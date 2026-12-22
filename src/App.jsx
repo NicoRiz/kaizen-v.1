@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AuthScreen from "./components/AuthScreen.jsx";
+import BottomNav from "./components/BottomNav.jsx";
 import AreasPage from "./components/AreasPage.jsx";
 import GtdPage from "./components/GtdPage.jsx";
 import HabitsPage from "./components/HabitsPage.jsx";
@@ -8,6 +9,8 @@ import HomeCalendarPage from "./components/HomeCalendarPage.jsx";
 import NotesHub from "./components/NotesHub.jsx";
 import NotesSection from "./components/NotesSection.jsx";
 import SyncStatus from "./components/SyncStatus.jsx";
+import Reminders from "./components/Reminders.jsx";
+import { useReminders } from "./hooks/useReminders.js";
 import ProgressPage from "./components/ProgressPage.jsx";
 import { useKaizenSync } from "./hooks/useKaizenSync.js";
 import { STORAGE_KEYS } from "./lib/kaizenData.js";
@@ -27,6 +30,7 @@ import {
   reconcileHabitContributions,
   upsertHabitLog,
 } from "./lib/habits.js";
+import { reminderKey } from "./lib/reminders.js";
 import { parseAppRoute, routeForSection } from "./lib/navigation.js";
 import { applyNextActionCommand, NEXT_ACTION_COLLECTIONS, reconcileSomedayReferences, somedayActionViews } from './lib/nextActions.js';
 
@@ -113,6 +117,12 @@ export default function App() {
     setKaizenData(nextData);
   }, []);
   const sync = useKaizenSync({ onReplaceData: replaceKaizenData });
+  const [reminderRequest, setReminderRequest] = useState(null);
+  const reminder = useReminders(kaizenData, sync.authReady && (sync.isAuthenticated || !sync.config.isConfigured));
+
+  function openReminder(collection, id) {
+    setReminderRequest({ key: collection ? reminderKey(collection, id) : null });
+  }
 
   useEffect(() => {
     function applyRoute() {
@@ -281,7 +291,7 @@ export default function App() {
   }, [somedayMaybe]);
 
   function updateCollection(collectionName, updater) {
-    updateCollections([collectionName], (currentData) => {
+    return updateCollections([collectionName], (currentData) => {
       const currentValue = currentData[collectionName];
       const nextValue =
         typeof updater === "function" ? updater(currentValue, currentData) : updater;
@@ -302,9 +312,10 @@ export default function App() {
 
     nextData = reconcileSomedayReferences(currentData, nextData, nowIso());
     if (nextData.somedayMaybe !== currentData.somedayMaybe) collectionNames = [...new Set([...collectionNames, 'somedayMaybe'])];
-    if (sync.trackDataChange(collectionNames, nextData) === false) return;
+    if (sync.trackDataChange(collectionNames, nextData) === false) return false;
     kaizenDataRef.current = nextData;
     setKaizenData(nextData);
+    return true;
   }
 
   function navigate(section, noteSection = null) {
@@ -374,7 +385,7 @@ export default function App() {
 
     const timestamp = nowIso();
 
-    updateCollection("inboxItems", (currentItems) => [
+    return updateCollection("inboxItems", (currentItems) => [
       {
         id: createId(),
         originalText: cleanText,
@@ -535,27 +546,6 @@ export default function App() {
     );
   }
 
-  function toggleNextAction(actionId, sourceCollection = 'nextActions') {
-    const timestamp = nowIso();
-
-    updateCollection(sourceCollection === 'projectActions' ? 'projectActions' : 'nextActions', (currentActions) =>
-      currentActions.map((action) => {
-        if (action.id !== actionId) {
-          return action;
-        }
-
-        const completed = !action.completed;
-
-        return {
-          ...action,
-          completed,
-          completedAt: completed ? timestamp : null,
-          updatedAt: timestamp,
-        };
-      }),
-    );
-  }
-
   function saveCalendarItem(itemInput) {
     const timestamp = nowIso();
     const cleanTitle = itemInput.title.trim();
@@ -590,27 +580,17 @@ export default function App() {
     });
   }
 
-  function updateNextActionArea(actionId, areaId) {
-    const timestamp = nowIso();
-    updateCollection("nextActions", (currentActions) =>
-      currentActions.map((action) =>
-        action.id === actionId
-          ? { ...action, areaId: areaId || null, updatedAt: timestamp }
-          : action,
-      ),
-    );
-  }
-
   function commandNextAction(command) {
     const currentData = kaizenDataRef.current;
-    const nextData = applyNextActionCommand(currentData, command, { id: command.operationId || createId(), timestamp: nowIso() });
+    const timestamp = nowIso();
+    const nextData = applyNextActionCommand(currentData, { ...command, today: dateKey() }, { id: command.operationId || createId(), timestamp });
     if (nextData === currentData) return true;
     if (sync.trackDataChange(NEXT_ACTION_COLLECTIONS, nextData, { nextActionOperation: true }) === false) {
       throw new Error('La modifica non è stata salvata. Controlla lo spazio locale e riprova.');
     }
     kaizenDataRef.current = nextData;
     setKaizenData(nextData);
-    return true;
+    return command.type === 'set-completion' && command.completed ? timestamp : true;
   }
 
   function saveArea(areaInput) {
@@ -911,14 +891,12 @@ export default function App() {
   }
 
   function toggleProjectAction(projectId, actionId) {
-    const timestamp = nowIso();
-    updateCollection("projectActions", (currentActions) =>
-      currentActions.map((action) => {
-        if (action.projectId !== projectId || action.id !== actionId) return action;
-        const completed = !action.completed;
-        return { ...action, completed, completedAt: completed ? timestamp : null, updatedAt: timestamp };
-      }),
-    );
+    const action = kaizenDataRef.current.projectActions.find(item => item.projectId === projectId && item.id === actionId);
+    if (!action) return;
+    return updateCollections(["projectActions"], data => applyNextActionCommand(data, {
+      type: "set-completion", actionId, sourceCollection: "projectActions",
+      completed: !action.completed, today: dateKey(),
+    }, { timestamp: nowIso() }));
   }
 
   function saveWaitingFor(itemInput) {
@@ -1077,15 +1055,28 @@ export default function App() {
     );
   }
 
+  const workspaceTools = (
+    <div className="workspace-tools">
+      <button className="workspace-brand" type="button" onClick={() => navigate("home")} aria-label="Kaizen, vai al Focus">
+        <img alt="" src="/kaizen-icon.svg" width="25" height="25" />
+        <span>Kaizen</span>
+      </button>
+      <BottomNav activeSection={activeSection} onNavigate={navigate} />
+      <Reminders reminder={reminder} request={reminderRequest} today={today}
+        onOpen={openReminder} onClose={() => setReminderRequest(null)} />
+      <SyncStatus sync={sync} />
+    </div>
+  );
+
   if (activeSection === PRIMARY_SECTIONS.calendar) {
     return (
       <>
-        <SyncStatus sync={sync} />
+        {workspaceTools}
         <HomeCalendarPage
-          activeSection={activeSection}
           calendarItems={calendarItems}
           date={today}
           onDeleteCalendarItem={deleteCalendarItem}
+          onOpenReminder={openReminder}
           onNavigate={navigate}
           onSaveCalendarItem={saveCalendarItem}
           onScheduleTask={scheduleTaskInCalendar}
@@ -1097,13 +1088,13 @@ export default function App() {
   if (activeSection === PRIMARY_SECTIONS.habits) {
     return (
       <>
-        <SyncStatus sync={sync} />
+        {workspaceTools}
         <HabitsPage
-          activeSection={activeSection}
           areas={areas}
           habits={habits}
           logs={habitLogs}
           onDeleteLog={deleteHabitLog}
+          onOpenReminder={openReminder}
           onNavigate={navigate}
           onSaveHabit={saveHabit}
           onSaveLog={saveHabitLog}
@@ -1118,14 +1109,12 @@ export default function App() {
   if (activeSection === PRIMARY_SECTIONS.areas) {
     return (
       <>
-        <SyncStatus sync={sync} />
+        {workspaceTools}
         <AreasPage
-          activeSection={activeSection}
           areas={areas}
           habits={habits}
           logs={habitLogs}
           nextActions={nextActions}
-          onNavigate={navigate}
           onSaveArea={saveArea}
           onSetAreaStatus={setAreaStatus}
           projectActions={projectActions}
@@ -1139,9 +1128,8 @@ export default function App() {
   if (activeSection === PRIMARY_SECTIONS.progress) {
     return (
       <>
-        <SyncStatus sync={sync} />
+        {workspaceTools}
         <ProgressPage
-          activeSection={activeSection}
           areas={areas.filter((area) => area.status !== "archived")}
           habits={habits}
           logs={habitLogs}
@@ -1156,9 +1144,8 @@ export default function App() {
   if (activeSection === PRIMARY_SECTIONS.gtd) {
     return (
       <>
-        <SyncStatus sync={sync} />
+        {workspaceTools}
         <GtdPage
-          activeSection={activeSection}
           areas={areas}
           archiveItems={archiveItems}
           onCreateProject={createDetailedProject}
@@ -1169,7 +1156,6 @@ export default function App() {
           onMoveProjectToProjects={moveProjectToProjects}
           onDeleteSomedayMaybe={deleteSomedayMaybe}
           onDeleteWaitingFor={deleteWaitingFor}
-          onNavigate={navigate}
           onSaveArchiveItem={saveArchiveItem}
           onToggleProjectAction={toggleProjectAction}
           onScheduleTask={scheduleTaskInCalendar}
@@ -1194,15 +1180,13 @@ export default function App() {
 
     return (
       <>
-        <SyncStatus sync={sync} />
+        {workspaceTools}
         <NotesSection
-          activeSection={activeSection}
           emptyMessage={activeSectionConfig.emptyMessage}
           eyebrow={activeSectionConfig.eyebrow}
           notes={activeSectionNotes}
           onBack={() => navigate(PRIMARY_SECTIONS.note)}
           onDeleteNote={deleteSectionNote}
-          onNavigate={navigate}
           onSaveNote={(note) => saveSectionNote(activeNoteSection, note)}
           section={activeNoteSection}
           title={activeSectionConfig.title}
@@ -1214,12 +1198,10 @@ export default function App() {
   if (activeSection === PRIMARY_SECTIONS.note) {
     return (
       <>
-        <SyncStatus sync={sync} />
+        {workspaceTools}
         <NotesHub
-          activeSection={activeSection}
           noteSections={NOTE_SECTIONS}
           notes={sectionNotes}
-          onNavigate={navigate}
           onOpenSection={(section) => navigate(PRIMARY_SECTIONS.note, section)}
         />
       </>
@@ -1228,9 +1210,8 @@ export default function App() {
 
   return (
     <>
-      <SyncStatus sync={sync} />
+      {workspaceTools}
       <Home
-        activeSection={activeSection}
         areas={areas}
         date={today}
         habitLogs={habitLogs}
@@ -1239,13 +1220,11 @@ export default function App() {
         nextActions={nextActions}
         projectActions={projectActions}
         onAddInboxItem={addInboxItem}
+        onOpenReminder={openReminder}
         onClarifyInboxItem={clarifyInboxItem}
         onLogHabit={saveHabitLog}
         onNavigate={navigate}
-        onScheduleTask={scheduleTaskInCalendar}
-        onToggleNextAction={toggleNextAction}
         onNextActionCommand={commandNextAction}
-        onUpdateNextActionArea={updateNextActionArea}
         projects={projects}
       />
     </>

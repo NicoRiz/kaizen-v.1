@@ -80,7 +80,7 @@ function sortItems(items) {
   });
 }
 
-function EventModal({ item, onClose, onDelete, onSubmit, today }) {
+function EventModal({ item, onClose, onDelete, onOpenReminder, onSubmit, today }) {
   const [title, setTitle] = useState(item?.title || "");
   const [description, setDescription] = useState(item?.description || "");
   const [date, setDate] = useState(item?.date || today);
@@ -152,6 +152,11 @@ function EventModal({ item, onClose, onDelete, onSubmit, today }) {
           </button>
         )}
 
+        {item && onOpenReminder && (
+          <button className="secondary-button event-reminder-button" type="button"
+            onClick={() => onOpenReminder("calendarItems", item.id)}>Configura promemoria</button>
+        )}
+
         <form className="task-form" onSubmit={handleSubmit}>
           <label>
             Titolo
@@ -218,6 +223,7 @@ export default function CalendarPanel({
   initialView = "week",
   items,
   onDeleteItem,
+  onOpenReminder,
   onSaveItem,
   onScheduleTask,
   today,
@@ -658,6 +664,7 @@ export default function CalendarPanel({
       {(editingItem || isCreatingItem) && (
         <EventModal
           item={editingItem}
+          onOpenReminder={onOpenReminder}
           onClose={() => {
             setEditingItem(null);
             setIsCreatingItem(false);

@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { orderedProjectActions, projectAreaIds } from "../lib/projects.js";
-import BottomNav from "./BottomNav.jsx";
 import ScheduleTaskModal from "./ScheduleTaskModal.jsx";
 import { AreaBadge, ProjectProgress } from "./ProgressUi.jsx";
 
@@ -724,7 +723,6 @@ function EditableList({
 }
 
 export default function GtdPage({
-  activeSection,
   areas,
   archiveItems,
   onDeleteArchiveItem,
@@ -735,7 +733,6 @@ export default function GtdPage({
   onMoveProjectToProjects,
   onDeleteSomedayMaybe,
   onDeleteWaitingFor,
-  onNavigate,
   onSaveArchiveItem,
   onToggleProjectAction,
   onSaveSomedayMaybe,
@@ -845,8 +842,6 @@ export default function GtdPage({
           )}
         </section>
       </main>
-
-      <BottomNav activeSection={activeSection} onNavigate={onNavigate} />
     </div>
   );
 }

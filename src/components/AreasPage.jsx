@@ -6,7 +6,6 @@ import {
   formatNumber,
 } from "../lib/habits.js";
 import { projectAreaIds } from "../lib/projects.js";
-import BottomNav from "./BottomNav.jsx";
 import { AreaBadge, ProjectProgress } from "./ProgressUi.jsx";
 
 const DEFAULT_COLORS = ["#741b34", "#35705b", "#315f86", "#8a642a", "#6c4f8c"];
@@ -113,7 +112,7 @@ function AreaDashboard({ area, habits, logs, nextActions, onBack, onEdit, projec
   );
 }
 
-export default function AreasPage({ activeSection, areas, habits, logs, nextActions, onNavigate, onSaveArea, onSetAreaStatus, projectActions, projects, today = dateKey() }) {
+export default function AreasPage({ areas, habits, logs, nextActions, onSaveArea, onSetAreaStatus, projectActions, projects, today = dateKey() }) {
   const [selectedAreaId, setSelectedAreaId] = useState(null);
   const [editingArea, setEditingArea] = useState(null);
   const [statusFilter, setStatusFilter] = useState("active");
@@ -151,9 +150,7 @@ export default function AreasPage({ activeSection, areas, habits, logs, nextActi
             </section>
           </>
         )}
-      </main>
-      <BottomNav activeSection={activeSection} onNavigate={onNavigate} />
-      {editingArea && <AreaModal area={editingArea.id ? editingArea : null} onClose={() => setEditingArea(null)} onSubmit={(input) => { onSaveArea(input); setEditingArea(null); }} />}
+      </main>      {editingArea && <AreaModal area={editingArea.id ? editingArea : null} onClose={() => setEditingArea(null)} onSubmit={(input) => { onSaveArea(input); setEditingArea(null); }} />}
     </div>
   );
 }

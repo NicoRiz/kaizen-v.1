@@ -1,16 +1,13 @@
 import { useMemo, useState } from "react";
-import BottomNav from "./BottomNav.jsx";
 import NoteCard from "./NoteCard.jsx";
 import NoteModal from "./NoteModal.jsx";
 
 export default function NotesSection({
-  activeSection,
   emptyMessage,
   eyebrow,
   notes,
   onBack,
   onDeleteNote,
-  onNavigate,
   onSaveNote,
   section,
   title,
@@ -92,8 +89,6 @@ export default function NotesSection({
           )}
         </section>
       </main>
-
-      <BottomNav activeSection={activeSection} onNavigate={onNavigate} />
 
       {isModalOpen && (
         <NoteModal
