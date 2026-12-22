@@ -1,8 +1,10 @@
 # Promemoria Android su kaizen-test
 
-[APK 3 di prova](https://kaizen-v1-cfywxrd4k-kaizen2.vercel.app/Kaizen-Sync-FCM-v3.apk) · [Desktop 3](https://kaizen-v1-ao2ov2d7s-kaizen2.vercel.app/)
+[Scarica APK 3 di prova](https://kaizen-v1-az6uiicc0-kaizen2.vercel.app/) · [Desktop 3](https://kaizen-v1-ao2ov2d7s-kaizen2.vercel.app/)
 
-**Stato del collegamento** · Il proprietario ha registrato l’app Android su Firebase Spark. La versione 3 è firmata con lo stesso certificato della 2 e può aggiornarla. Non ripetere il test finché il client Android e il mittente non sono configurati e verificati. Il progetto Supabase kaizen-test ha già lo schema privato, pg_cron, pg_net e la funzione Edge kaizen-fcm. Il minuto di invio resta disattivato. Nessuna migrazione in produzione.
+**Stato del collegamento** · La configurazione del client è stata verificata e caricata sulla funzione kaizen-fcm di kaizen-test. L’APK 3 può aggiornare il 2 senza disinstallazione. Il pacchetto e il certificato coincidono. Il progetto Supabase di test ha lo schema privato, pg_cron e pg_net. Il mittente e il minuto di invio restano disattivati. Nessuna modifica in produzione.
+
+**Prova di registrazione su OPPO** · Apri Kaizen Sync Prova con il solo account di test. Attiva Avvisi Android. Nella campanella, sotto Impostazioni, attiva Promemoria attivi e Push Android. Attendi «Telefono registrato su Firebase». Se non compare, non trasmettere token o file privati. Fino all’abilitazione del mittente gli invii sono sospesi. Per riavere gli avvisi locali spegni Push Android. Non ripetere ancora la prova di spostamento dell’evento.
 
 ## Configurazione Android
 
