@@ -126,7 +126,33 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const existing = windows.find(client => client.url.startsWith(self.registration.scope));
-    if (existing) return existing.focus();
-    return self.clients.openWindow(self.registration.scope);
+    if (existing) {
+      existing.postMessage({ type: "kaizen-open-reminders" });
+      return existing.focus();
+    }
+    return self.clients.openWindow(scopedUrl("?reminders=1"));
   })());
+});
+
+// Local binding is cleared on logout/revocation. The push payload has no titles.
+self.addEventListener("push", event => {
+  event.waitUntil(self.navigator.locks.request("kaizen:push-sync", async () => {
+    const cache = await caches.open("kaizen-push");
+    const binding = await (await cache.match("/kaizen-push-binding"))?.json();
+    if (!binding || !event.data) return;
+    const { device, id, expires } = event.data.json();
+    if (binding.device !== device || !/^[a-f0-9]{64}$/.test(id) || !(expires > Date.now())) return;
+    const time = new Date().toTimeString().slice(0, 5);
+    const { quiet, quietStart, quietEnd } = binding;
+    if (quiet && (quietStart < quietEnd
+      ? time >= quietStart && time < quietEnd
+      : quietStart !== quietEnd && (time >= quietStart || time < quietEnd))) return;
+    const recent = binding.recent || [];
+    if (recent.includes(id)) return;
+    await self.registration.showNotification("Kaizen", {
+      body: "Apri Kaizen per vedere i tuoi promemoria.",
+      icon: scopedUrl("icon-192.png"), tag: "kaizen-reminders", silent: true,
+    });
+    await cache.put("/kaizen-push-binding", Response.json({ ...binding, recent: [...recent.slice(-31), id] }));
+  }));
 });

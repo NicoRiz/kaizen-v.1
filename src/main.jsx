@@ -60,6 +60,15 @@ async function startAccount() {
   } else if (verifiedHere && (!navigator.onLine || result?.error?.name === "AuthRetryableFetchError")) {
     owner = candidate;
   }
+  if (!owner || !verifiedHere) {
+    // A worker may outlive a session. Never reuse another profile’s local binding.
+    await navigator.locks.request("kaizen:push-sync", async () => {
+      if ("caches" in window && await caches.has("kaizen-push")) {
+        const cache = await caches.open("kaizen-push");
+        await cache.delete("/kaizen-push-binding");
+      }
+    }).catch(() => {});
+  }
   if (owner) localStorage.setItem(marker, owner);
   else localStorage.removeItem(marker);
   bindAccountStorage(owner || "signed-out", localStorage);

@@ -13,14 +13,17 @@ export default function NotesSection({
   title,
 }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const [editingNote, setEditingNote] = useState(null);
 
   const sortedNotes = useMemo(
     () =>
-      [...notes].sort(
+      notes.filter(note => [note.title, note.content].some(value =>
+        (value || "").toLocaleLowerCase("it").includes(query.trim().toLocaleLowerCase("it")),
+      )).sort(
         (left, right) => new Date(right.updatedAt) - new Date(left.updatedAt),
       ),
-    [notes],
+    [notes, query],
   );
 
   function openNewNote() {
@@ -73,8 +76,13 @@ export default function NotesSection({
             </button>
           </div>
 
+          {notes.length > 0 && (
+            <input className="note-filter" type="search" value={query}
+              onChange={event => setQuery(event.target.value)}
+              aria-label={`Cerca in ${title}`} placeholder={`Cerca in ${title}`} />
+          )}
           {sortedNotes.length === 0 ? (
-            <p className="empty-state">{emptyMessage}</p>
+            <p className="empty-state">{query.trim() ? "Nessuna nota trovata." : emptyMessage}</p>
           ) : (
             <ul className="note-list">
               {sortedNotes.map((note) => (
@@ -96,6 +104,7 @@ export default function NotesSection({
           onClose={closeModal}
           onSubmit={(note) => {
             onSaveNote({ ...note, section });
+            setQuery("");
             closeModal();
           }}
           sectionTitle={title}

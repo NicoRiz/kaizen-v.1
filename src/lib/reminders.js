@@ -38,7 +38,7 @@ export function reminderTargets({ calendarItems, nextActions, projectActions, pr
   return new Map(sources.flatMap(([collection, kind, items]) => items.map(item => {
     const project = projectById.get(item.projectId);
     const available = kind === "event" || (kind === "habit" ? item.status === "active" :
-      !item.completed && (collection !== "projectActions" || Boolean(project && (!project.status || project.status === "active"))));
+      !item.completed && !(collection === "nextActions" && item.showInNextActions === false) && (collection !== "projectActions" || Boolean(project && (!project.status || project.status === "active"))));
     return [reminderKey(collection, item.id), {
       item, kind, available, title: item.title || item.name, project: project?.title,
     }];

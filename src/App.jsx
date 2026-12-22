@@ -117,7 +117,21 @@ export default function App() {
     setKaizenData(nextData);
   }, []);
   const sync = useKaizenSync({ onReplaceData: replaceKaizenData });
-  const [reminderRequest, setReminderRequest] = useState(null);
+  const [reminderRequest, setReminderRequest] = useState(() =>
+    new URLSearchParams(window.location.search).get("reminders") === "1" ? {} : null,
+  );
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("reminders")) {
+      url.searchParams.delete("reminders");
+      window.history.replaceState(null, "", url);
+    }
+    function handleNotification(event) {
+      if (event.data?.type === "kaizen-open-reminders") setReminderRequest({});
+    }
+    navigator.serviceWorker?.addEventListener("message", handleNotification);
+    return () => navigator.serviceWorker?.removeEventListener("message", handleNotification);
+  }, []);
   const reminder = useReminders(kaizenData, sync.authReady && (sync.isAuthenticated || !sync.config.isConfigured));
 
   function openReminder(collection, id) {
@@ -554,7 +568,8 @@ export default function App() {
       return;
     }
 
-    updateCollection("calendarItems", (currentItems) => {
+    const id = itemInput.id || createId();
+    const saved = updateCollection("calendarItems", (currentItems) => {
       if (itemInput.id) {
         return updateCalendarItemInCollection(
           currentItems,
@@ -563,21 +578,21 @@ export default function App() {
         );
       }
 
-      return [
-        ...currentItems,
-        {
-          id: createId(),
-          title: cleanTitle,
-          description: itemInput.description.trim(),
-          date: itemInput.date,
-          allDay: !itemInput.startTime,
-          startTime: itemInput.startTime || null,
-          endTime: itemInput.endTime || null,
-          createdAt: timestamp,
-          updatedAt: timestamp,
-        },
-      ];
+      const count = [2, 4, 8].includes(itemInput.weeks) ? itemInput.weeks : 1;
+      const events = Array.from({ length: count }, (_, week) => ({
+        id: week === 0 ? id : createId(),
+        title: cleanTitle,
+        description: itemInput.description.trim(),
+        date: addDays(itemInput.date, week * 7),
+        allDay: !itemInput.startTime,
+        startTime: itemInput.startTime || null,
+        endTime: itemInput.startTime ? itemInput.endTime || null : null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      }));
+      return [...currentItems, ...events];
     });
+    return saved ? id : null;
   }
 
   function commandNextAction(command) {

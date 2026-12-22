@@ -17,6 +17,8 @@ function kaizenPwa() {
         "index.html",
         "manifest.webmanifest",
         "kaizen-icon.svg",
+        "icon-192.png",
+        "icon-512.png",
         ...generatedFiles,
       ];
       const uniquePrecacheFiles = [...new Set(precacheFiles)];

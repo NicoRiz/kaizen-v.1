@@ -40,11 +40,12 @@ const contentTypes = {
   ".js": "text/javascript",
   ".css": "text/css",
   ".svg": "image/svg+xml",
+  ".png": "image/png",
   ".webmanifest": "application/manifest+json",
 };
 const assetPaths = (await readdir(new URL("assets/", dist))).map((name) => `/assets/${name}`);
 const files = new Map(await Promise.all([
-  "/index.html", "/kaizen-sw.js", "/kaizen-icon.svg", "/manifest.webmanifest", ...assetPaths,
+  "/index.html", "/icon-192.png", "/icon-512.png", "/kaizen-sw.js", "/kaizen-icon.svg", "/manifest.webmanifest", ...assetPaths,
 ].map(async (path) => [path, await readFile(new URL(`.${path}`, dist))])));
 const server = createServer((request, response) => {
   const path = request.url === "/" ? "/index.html" : request.url;

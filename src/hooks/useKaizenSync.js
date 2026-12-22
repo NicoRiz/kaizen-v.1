@@ -1,3 +1,4 @@
+import { disconnectPush } from "../lib/devicePush.js";
 import { getBrowserStorage, storageOwner } from "../utils/accountStorage.js";
 import { pullRecords, writeRecord } from "../lib/recordTransport.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1027,6 +1028,11 @@ export function useKaizenSync({ onReplaceData }) {
       return;
     }
 
+    try {
+      await disconnectPush();
+    } catch {
+      setMessage("Revoca push in sospeso. Riprova online.");
+    }
     const { error } = await supabase.auth.signOut();
 
     if (error) {
