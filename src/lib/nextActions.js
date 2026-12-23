@@ -54,10 +54,8 @@ export function applyNextActionCommand(data, command, { id, timestamp }) {
   const source = data[sourceCollection].find(action => action.id === actionId);
   if (!source) throw new Error('L’azione non è più disponibile.');
   const patch = changes => ({ ...data, [sourceCollection]: data[sourceCollection].map(action => action.id === actionId ? { ...action, ...changes, updatedAt: timestamp } : action) });
-  function checkTodaySlot(alreadyToday) {
+  function validateFocusDate() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(command.today || '')) throw new Error('Data non valida.');
-    if (!alreadyToday && splitFocusActions(nextActionViews(data), command.today).today.length >= 3)
-      throw new Error('Hai già tre priorità per oggi. Spostane prima una in Da fare.');
   }
   if (type === 'project-focus') {
     const { destination } = command;
@@ -67,7 +65,7 @@ export function applyNextActionCommand(data, command, { id, timestamp }) {
     const showInNextActions = destination !== 'none';
     const focusDate = destination === 'today' ? command.today : null;
     const unchanged = Boolean(source.showInNextActions) === showInNextActions && (source.focusDate ?? null) === focusDate;
-    if (destination === 'today') checkTodaySlot(unchanged);
+    if (destination === 'today') validateFocusDate();
     if (unchanged) return data;
     return patch({ showInNextActions, focusDate });
   }
@@ -75,7 +73,7 @@ export function applyNextActionCommand(data, command, { id, timestamp }) {
     if (source.completed || !nextActionViews(data).some(action => action.id === actionId && action.sourceCollection === sourceCollection))
       throw new Error('L’azione non è più disponibile.');
     if (type === 'focus-clear') return source.focusDate == null ? data : patch({ focusDate: null });
-    checkTodaySlot(source.focusDate === command.today);
+    validateFocusDate();
     return source.focusDate === command.today ? data : patch({ focusDate: command.today });
   }
   if (type === 'set-completion') {
@@ -83,15 +81,7 @@ export function applyNextActionCommand(data, command, { id, timestamp }) {
       throw new Error('L’azione è già stata aggiornata.');
     }
     if (Boolean(source.completed) === command.completed) return data;
-    const changes = { completed: command.completed, completedAt: command.completed ? timestamp : null };
-    if (!command.completed && source.focusDate === command.today) {
-      const visible = nextActionViews(data);
-      const priorities = splitFocusActions(visible, command.today).today;
-      if (priorities.length >= 3 && visible.some(action => action.id === actionId && action.sourceCollection === sourceCollection)) {
-        changes.focusDate = null;
-      }
-    }
-    return patch(changes);
+    return patch({ completed: command.completed, completedAt: command.completed ? timestamp : null });
   }
   if (type === 'edit') {
     const title = command.title?.trim();

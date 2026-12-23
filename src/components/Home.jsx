@@ -239,13 +239,13 @@ export default function Home({
                   <h3>Oggi</h3>
                   <p>Le tue priorità</p>
                 </div>
-                <span className="priority-slots" aria-label={`${focusGroups.today.length} priorità aperte su 3`}>
-                  {focusGroups.today.length}<span aria-hidden="true"> / 3</span>
+                <span className="priority-slots" aria-label={`${focusGroups.today.length} priorità aperte`}>
+                  {focusGroups.today.length}
                 </span>
               </div>
               {focusGroups.today.length > 0 ? (
                 <ul className="task-list" id="today-next-actions">{focusGroups.today.map(action => renderAction(action, true))}</ul>
-              ) : <p className="focus-empty">Scegli fino a tre azioni da <strong>Da fare</strong>.</p>}
+              ) : <p className="focus-empty">Scegli le azioni da <strong>Da fare</strong>.</p>}
             </section>
 
             <section className="focus-action-column" aria-label="Da fare">
