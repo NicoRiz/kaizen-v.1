@@ -34,6 +34,7 @@ try {
   const url = "http://127.0.0.1:" + server.address().port + "/send";
   const setup = source("setup.sql").replace(labUrl,url);
   assert.ok(setup.includes(url) && !/https?:\/\/(?!127[.]0[.]0[.]1:)|\bnet\./i.test(setup));
+  await db.unsafe("create schema extensions; grant usage on schema extensions to anon, authenticated").simple();
   await db.unsafe(setup).simple();
   // pg_cron lives in the cluster's postgres database. Validate the exact
   // activation/rollback SQL here, with a transaction-local scheduler stub.
@@ -169,7 +170,8 @@ async function loopback() {
   const [acl] = await db`select bool_or(has_schema_privilege(r,'kaizen_fcm','usage')
     or has_function_privilege(r,'kaizen_fcm.dispatch()','execute')
     or has_function_privilege(r,'kaizen_fcm.reserve()','execute')
-    or has_table_privilege(r,'kaizen_fcm.devices','select')) as exposed
+    or has_table_privilege(r,'kaizen_fcm.devices','select')
+    or has_function_privilege(r,'extensions.http(extensions.http_request)','execute')) as exposed
     from (values ('anon'),('authenticated')) roles(r)`;
   assert.equal(acl.exposed,false);
   let calls=0, sends=0, failure;

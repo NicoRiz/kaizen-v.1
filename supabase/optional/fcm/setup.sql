@@ -2,9 +2,31 @@
 begin;
 create schema kaizen_fcm;
 revoke all on schema kaizen_fcm from public, anon, authenticated;
--- Synchronous pgsql-http in the private schema only. A conflicting installation
--- must fail closed. Never enqueue capabilities, headers or payloads in pg_net.
-create extension http with schema kaizen_fcm;
+-- Supabase pins the stateless HTTP client to extensions. Before installation
+-- verify the Data API rejects extensions, net and kaizen_fcm (PGRST106).
+-- All permits and application routines stay private. No pg_net handoff.
+create extension http with schema extensions;
+do $http_guard$
+declare f record;
+begin
+  if not exists(select from pg_extension where extname='http' and extnamespace='extensions'::regnamespace)
+    or exists(select from pg_roles where rolname in ('anon','authenticated') and
+      (rolcanlogin or rolsuper or has_schema_privilege(rolname,'extensions','create')))
+    then raise exception 'Unsafe HTTP environment'; end if;
+  for f in
+    select p.oid::regprocedure as signature,pg_get_userbyid(p.proowner) as owner,p.prosecdef
+    from pg_proc p join pg_depend d on d.classid='pg_proc'::regclass and d.objid=p.oid
+      and d.deptype='e' and d.refclassid='pg_extension'::regclass
+    join pg_extension e on e.oid=d.refobjid where e.extname='http'
+  loop
+    if f.prosecdef then raise exception 'Unexpected privileged HTTP routine'; end if;
+    -- Only an owner can withdraw the original PUBLIC grant. Hosted grants
+    -- belong to supabase_admin. Never change other extensions or their schema.
+    if f.owner=current_user then
+      execute format('revoke execute on function %s from public,anon,authenticated',f.signature);
+    end if;
+  end loop;
+end $http_guard$;
 create table kaizen_fcm.preferences (
   owner uuid primary key,
   rules jsonb not null default '{}'
@@ -252,10 +274,10 @@ begin
   foreach nonce in array permits loop
     if clock_timestamp() >= deadline then failed := true; exit; end if;
     begin
-      select r.status into status_code from kaizen_fcm.http((
+      select r.status into status_code from extensions.http((
         'POST','https://botimqgumvrmpvfdtaqj.supabase.co/functions/v1/kaizen-fcm/send',
-        array[kaizen_fcm.http_header('Authorization','Bearer ' || nonce::text)],
-        'application/octet-stream','')::kaizen_fcm.http_request) r;
+        array[extensions.http_header('Authorization','Bearer ' || nonce::text)],
+        'application/octet-stream','')::extensions.http_request) r;
       if status_code is distinct from 204 then failed := true; end if;
     exception when others then
       -- Never log provider responses, headers or the lease. A later minute
