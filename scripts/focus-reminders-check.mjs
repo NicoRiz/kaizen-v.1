@@ -72,12 +72,16 @@ for (const [name, device] of cases) {
     assert.equal(await pending.getByText("Prova Inbox", { exact: true }).count(), 1);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await pending.getByRole("button", { name: "Metti in Oggi: Scrivi il riepilogo" }).click();
-    await page.getByRole("alert").getByText(/già tre priorità/).waitFor();
+    await today.getByText("Scrivi il riepilogo", { exact: true }).waitFor();
+    assert.equal(await today.getByRole("checkbox").count(), 4);
+    assert.equal(await today.locator(".priority-slots").textContent(), "4");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await today.getByRole("checkbox", { name: "Completa azione Rivedi il progetto" }).press("Space");
     await notice.getByText("Azione completata").waitFor();
     await notice.getByRole("button", { name: "Annulla" }).click();
     await today.getByRole("checkbox", { name: "Completa azione Rivedi il progetto" }).waitFor();
     await notice.getByRole("button", { name: "Chiudi conferma" }).click();
+    assert.equal(await today.getByRole("checkbox").count(), 4);
     if (process.env.OUT_DIR) await page.screenshot({ path: resolve(process.env.OUT_DIR, `focus-${name}.png`) });
     const completionLabel = today.getByRole("checkbox", { name: "Completa azione Rivedi il progetto" }).locator("..");
     if (device.hasTouch) await completionLabel.tap();
@@ -87,6 +91,7 @@ for (const [name, device] of cases) {
     await page.getByRole("button", { name: "Completate (1)" }).click();
     await page.getByRole("checkbox", { name: "Riapri azione Rivedi il progetto" }).waitFor();
 
+    await today.getByRole("button", { name: "Rimetti in Da fare: Scrivi il riepilogo" }).click();
     await pending.getByRole("button", { name: "Opzioni per Scrivi il riepilogo" }).click();
     await page.getByRole("menuitem", { name: "Configura promemoria" }).click();
     await reminders.getByLabel("Tipo").selectOption("deadline");

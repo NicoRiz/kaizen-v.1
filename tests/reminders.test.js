@@ -73,7 +73,7 @@ test("all-day events use the selected wall clock time and one-day lead uses the 
   assert(Number.isNaN(reminderTime(targets.get(keys.action), { date: "2026-02-30", time: "09:00" }, day)));
 });
 
-test("undo reopens the saved completion without exceeding the three-priority cap", () => {
+test("undo restores Today even with three other open actions", () => {
   const timestamp = "2026-12-22T08:55:00.000Z";
   const initial = { ...data, nextActions: [
     { ...action, completed: true, completedAt: timestamp, focusDate: day },
@@ -84,9 +84,9 @@ test("undo reopens the saved completion without exceeding the three-priority cap
     completed: false, today: day, expectedCompletedAt: timestamp,
   };
   const next = applyNextActionCommand(initial, command, { timestamp: "2026-12-22T08:56:00.000Z" });
-  assert.equal(splitFocusActions(nextActionViews(next), day).today.length, 3);
+  assert.equal(splitFocusActions(nextActionViews(next), day).today.length, 4);
   assert.equal(next.nextActions[0].completed, false);
-  assert.equal(next.nextActions[0].focusDate, null);
+  assert.equal(next.nextActions[0].focusDate, day);
   assert.equal(next.nextActions[0].completedAt, null);
   assert.throws(() => applyNextActionCommand(next, command, { timestamp }), /già stata aggiornata/);
 });

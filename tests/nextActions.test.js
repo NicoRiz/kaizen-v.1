@@ -180,18 +180,16 @@ test('Today priorities are synchronized record metadata, not events or deadlines
   assert.equal(roundtrip.nextActions[0].focusDate, '2026-10-27');
 });
 
-test('Today supports existing promoted project actions and refuses a fourth open priority without dropping any record', () => {
+test('Today accepts more than three open priorities across projects and standalone actions', () => {
   const data = fixture();
   data.projectActions[0].completed = false;
   const first = command(data, 'focus-today', { today: '2026-10-27' }, 'projectActions');
   assert.equal(first.projectActions[0].focusDate, '2026-10-27');
   assert.equal(first.projectActions[0].projectId, 'p1');
   first.nextActions.push(...['x','y'].map(id=>({id, title: id, completed: false, focusDate: '2026-10-27'})));
-  assert.throws(()=>command(first, 'focus-today', {today: '2026-10-27'}), /tre priorità/);
-  assert.equal(first.nextActions.length, 3);
-  assert.equal(splitFocusActions(nextActionViews(first),'2026-10-27').today.length,3);
-  first.projectActions[0].completed = true;
-  assert.equal(splitFocusActions(nextActionViews(first),'2026-10-27').today.length,2);
+  const fourth = command(first, 'focus-today', { today: '2026-10-27' });
+  assert.equal(fourth.nextActions.length, 3);
+  assert.equal(splitFocusActions(nextActionViews(fourth), '2026-10-27').today.length, 4);
 });
 
 
@@ -219,7 +217,7 @@ test('project Focus selector changes one synced source, never the calendar or a 
   assert.equal(hidden.projectActions[0].id, 'pa');
 });
 
-test('direct promotion rejects completed, inactive and fourth priorities without partially linking', () => {
+test('direct promotion requires an open action in an active project and preserves Today on reopen', () => {
   const data = fixture(), today = '2026-10-27';
   const promote = () => command(data, 'project-focus', { destination: 'today', today }, 'projectActions');
   assert.throws(promote, /non disponibile/);
@@ -227,7 +225,13 @@ test('direct promotion rejects completed, inactive and fourth priorities without
   assert.throws(promote, /non disponibile/);
   data.projectActions[0].projectId = 'p1';
   data.nextActions = ['a','b','c'].map(id => ({ id, focusDate: today }));
-  assert.throws(promote, /tre priorità/);
-  assert.equal(data.projectActions[0].showInNextActions, false);
-  assert.equal(nextActionViews(data).length, 3);
+  const linked = promote();
+  const count = state => splitFocusActions(nextActionViews(state), today).today.length;
+  assert.equal(count(linked), 4);
+  const done = command(linked, 'set-completion', { today, completed: true }, 'projectActions');
+  assert.equal(count(done), 3);
+  const reopened = command(done, 'set-completion', { today, completed: false }, 'projectActions');
+  assert.equal(count(dataFromRecords(recordsFromData(reopened))), 4);
+  assert.equal(reopened.projectActions.length, 1);
+  assert.equal(reopened.projectActions[0].focusDate, today);
 });
