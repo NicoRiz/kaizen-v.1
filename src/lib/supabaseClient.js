@@ -14,7 +14,7 @@ export const supabase = supabaseConfig.isConfigured
   ? createClient(supabaseUrl, supabasePublishableKey, {
       auth: {
         autoRefreshToken: true,
-        detectSessionInUrl: true,
+        detectSessionInUrl: !import.meta.env.KAIZEN_TEST_REV,
         persistSession: true,
         storageKey: SUPABASE_AUTH_STORAGE_KEY,
       },

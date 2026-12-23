@@ -8,6 +8,7 @@ const options = [
   ['schedule', 'Sposta nel calendario', 'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2'],
   ['duplicate', 'Duplica in un progetto', 'M9 9h12v12H9zM5 15H3V3h12v2'],
   ['someday', 'Sposta in Prima o poi/Forse', 'M12 8v4l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0'],
+  ['reminder', 'Configura promemoria', 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0'],
   ['edit', 'Modifica azione', 'm16 3 5 5-12 12-6 1 1-6ZM14 5l5 5'],
   ['delete', 'Elimina azione', 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7'],
 ];
@@ -41,7 +42,7 @@ function FocusLayer({ children, onClose }) {
   return createPortal(<div ref={root}>{children}</div>, document.body);
 }
 
-export default function NextActionControls({ action, areas, projects, today, onCommand, onFeedback }) {
+export default function NextActionControls({ action, areas, projects, today, onCommand, onFeedback, onOpenReminder }) {
   const trigger = useRef(null);
   const menu = useRef(null);
   const menuId = useId();
@@ -98,6 +99,10 @@ export default function NextActionControls({ action, areas, projects, today, onC
   function choose(type) {
     setOpen(false);
     trigger.current?.focus();
+    if (type === 'reminder') {
+      onOpenReminder(action.sourceCollection, action.id);
+      return;
+    }
     setError('');
     submitting.current = false;
     const operationId = createId();
@@ -124,7 +129,7 @@ export default function NextActionControls({ action, areas, projects, today, onC
       onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true); } }}
       onClick={() => setOpen(value => !value)}><span aria-hidden="true">···</span></button>
     {open && createPortal(<div id={menuId} ref={menu} role="menu" aria-label={`Gestisci ${action.title}`} className="next-action-menu" style={position} onKeyDown={menuKeys}>
-      {options.map(([type, label, path]) => <button key={type} type="button" role="menuitem" tabIndex={-1}
+      {options.filter(([type]) => type !== 'reminder' || (!action.completed && onOpenReminder)).map(([type, label, path]) => <button key={type} type="button" role="menuitem" tabIndex={-1}
         className={type === 'delete' ? 'next-action-menu-danger' : ''} onClick={() => choose(type)}>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>{type === 'delete' && action.sourceCollection === 'projectActions' ? 'Rimuovi da Prossime azioni' : label}
       </button>)}

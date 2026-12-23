@@ -1,3 +1,6 @@
+import { nativeFcm } from "../lib/androidReminders.js";
+import { revokePhone } from "../lib/nativeRegistration.js";
+import { disconnectPush } from "../lib/devicePush.js";
 import { getBrowserStorage, storageOwner } from "../utils/accountStorage.js";
 import { pullRecords, writeRecord } from "../lib/recordTransport.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -806,7 +809,7 @@ export function useKaizenSync({ onReplaceData }) {
 
     setAuthError("");
     const credentials = { email, password };
-    const { error } =
+    const { data: authData, error } =
       mode === "signup"
         ? await supabase.auth.signUp(credentials)
         : await supabase.auth.signInWithPassword(credentials);
@@ -817,6 +820,7 @@ export function useKaizenSync({ onReplaceData }) {
       return false;
     }
 
+    if (mode === "signup" && !authData.session) return "confirm";
     return true;
   }
 
@@ -1027,6 +1031,12 @@ export function useKaizenSync({ onReplaceData }) {
       return;
     }
 
+    try {
+      if (nativeFcm) await navigator.locks.request("kaizen:fcm-settings", () => revokePhone(true));
+      await disconnectPush();
+    } catch {
+      setMessage("Revoca push in sospeso. Riprova online.");
+    }
     const { error } = await supabase.auth.signOut();
 
     if (error) {

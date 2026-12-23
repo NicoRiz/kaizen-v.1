@@ -7,15 +7,17 @@ import {
   TASK_DRAG_TYPE,
 } from "../lib/calendarScheduling.js";
 
+const views = { day: "Giorno", week: "Settimana", month: "Mese", agenda: "Agenda" };
 const TOUCH_DRAG_DELAY_MS = 320;
 const TOUCH_MOVE_TOLERANCE_PX = 10;
 const TOUCH_EDGE_SCROLL_ZONE_PX = 72;
 const TOUCH_EDGE_SCROLL_SPEED_PX = 12;
 
-function formatDayLabel(value) {
+function formatDayLabel(value, withMonth = false) {
   return new Intl.DateTimeFormat("it-IT", {
     weekday: "short",
     day: "numeric",
+    month: withMonth ? "short" : undefined,
   }).format(parseDateKey(value));
 }
 
@@ -80,12 +82,15 @@ function sortItems(items) {
   });
 }
 
-function EventModal({ item, onClose, onDelete, onSubmit, today }) {
+function EventModal({ item, onClose, onDelete, onOpenReminder, onSubmit, today }) {
   const [title, setTitle] = useState(item?.title || "");
   const [description, setDescription] = useState(item?.description || "");
   const [date, setDate] = useState(item?.date || today);
   const [startTime, setStartTime] = useState(item?.startTime || "");
   const [endTime, setEndTime] = useState(item?.endTime || "");
+  const [error, setError] = useState("");
+  const [weeks, setWeeks] = useState(1);
+  const [configureReminder, setConfigureReminder] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
 
   function handleSubmit(event) {
@@ -95,14 +100,20 @@ function EventModal({ item, onClose, onDelete, onSubmit, today }) {
       return;
     }
 
-    onSubmit({
+    if (startTime && endTime && startTime >= endTime) {
+      setError("Scegli un’ora di fine successiva all’inizio.");
+      return;
+    }
+    const saved = onSubmit({
       id: item?.id,
       title,
       description,
       date,
       startTime,
       endTime,
-    });
+      weeks,
+    }, configureReminder);
+    if (!saved) setError("Evento non salvato. Controlla lo spazio disponibile e riprova.");
   }
 
   function handleDelete() {
@@ -152,6 +163,11 @@ function EventModal({ item, onClose, onDelete, onSubmit, today }) {
           </button>
         )}
 
+        {item && onOpenReminder && (
+          <button className="secondary-button event-reminder-button" type="button"
+            onClick={() => onOpenReminder("calendarItems", item.id)}>Configura promemoria</button>
+        )}
+
         <form className="task-form" onSubmit={handleSubmit}>
           <label>
             Titolo
@@ -192,6 +208,31 @@ function EventModal({ item, onClose, onDelete, onSubmit, today }) {
             </label>
           </div>
 
+          {startTime && (
+            <div className="calendar-durations" role="group" aria-label="Durata">
+              {[15, 30, 60, 90].map(minutes => {
+                const [hours, minute] = startTime.split(":").map(Number);
+                const finish = hours * 60 + minute + minutes;
+                const value = [Math.floor(finish / 60), finish % 60].map(n => String(n).padStart(2, "0")).join(":");
+                return <button key={minutes} type="button" disabled={finish >= 1440}
+                  aria-pressed={endTime === value} onClick={() => setEndTime(value)}>{minutes} min</button>;
+              })}
+            </div>
+          )}
+          {!item && (
+            <label>Ripeti
+              <select value={weeks} onChange={event => setWeeks(Number(event.target.value))}>
+                <option value={1}>Una volta</option>
+                {[2, 4, 8].map(n => <option key={n} value={n}>Ogni settimana per {n} settimane</option>)}
+              </select>
+              {weeks > 1 && <small>Ogni evento si modifica separatamente. Il promemoria si imposta sul primo.</small>}
+            </label>
+          )}
+          {!item && onOpenReminder && (
+            <label className="calendar-remind"><input type="checkbox" checked={configureReminder}
+              onChange={event => setConfigureReminder(event.target.checked)} /> Imposta un promemoria dopo il salvataggio</label>
+          )}
+          {error && <p role="alert">{error}</p>}
           <label>
             Descrizione
             <textarea
@@ -218,6 +259,7 @@ export default function CalendarPanel({
   initialView = "week",
   items,
   onDeleteItem,
+  onOpenReminder,
   onSaveItem,
   onScheduleTask,
   today,
@@ -225,13 +267,15 @@ export default function CalendarPanel({
   const [view, setView] = useState(initialView === "month" ? "month" : "week");
   const [cursorDate, setCursorDate] = useState(today);
   const [editingItem, setEditingItem] = useState(null);
-  const [isCreatingItem, setIsCreatingItem] = useState(false);
+  const [creationDay, setCreationDay] = useState(null);
   const [dropTargetDate, setDropTargetDate] = useState(null);
   const [pendingTaskSchedule, setPendingTaskSchedule] = useState(null);
   const [touchDrag, setTouchDrag] = useState(null);
   const touchDragRef = useRef(null);
   const suppressClickUntilRef = useRef(0);
   const days = useMemo(() => {
+    if (view === "day") return [cursorDate];
+    if (view === "agenda") return Array.from({ length: 30 }, (_, index) => addDays(cursorDate, index));
     if (view === "month") {
       return getMonthDays(cursorDate);
     }
@@ -240,8 +284,11 @@ export default function CalendarPanel({
     return Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
   }, [cursorDate, view]);
   const sortedItems = useMemo(() => sortItems(items), [items]);
-  const periodTitle =
-    view === "week" ? formatWeekTitle(days) : formatMonthTitle(cursorDate);
+  const periodTitle = view === "month" ? formatMonthTitle(cursorDate)
+    : view === "day" ? formatDayLabel(cursorDate, true) : formatWeekTitle(days);
+  const byDay = new Map(days.map(day => [day, []]));
+  for (const item of sortedItems) byDay.get(item.date)?.push(item);
+  const shownDays = view === "agenda" ? days.filter(day => byDay.get(day).length) : days;
 
   function clearTouchDrag() {
     const currentDrag = touchDragRef.current;
@@ -419,7 +466,7 @@ export default function CalendarPanel({
 
   function moveCursor(direction) {
     setCursorDate((currentDate) =>
-      view === "week" ? addDays(currentDate, direction * 7) : addMonths(currentDate, direction),
+      view === "month" ? addMonths(currentDate, direction) : addDays(currentDate, direction * days.length),
     );
   }
 
@@ -460,106 +507,35 @@ export default function CalendarPanel({
   }
 
   return (
-    <section className="panel calendar-panel">
-      <div className="calendar-heading">
-        <div>
-          <p className="eyebrow">Calendario Kaizen</p>
-          <h2>{view === "week" ? "Settimana" : "Mese"}</h2>
+    <section className="panel calendar-panel" aria-label="Calendario">
+      <div className="calendar-tools">
+        <div className="segmented-control calendar-views" role="group" aria-label="Vista calendario">
+          {Object.entries(views).map(([key, label]) => (
+            <button key={key} className={view === key ? "is-selected" : ""} aria-pressed={view === key}
+              type="button" onClick={() => setView(key)}>{label}</button>
+          ))}
         </div>
-        <div className="segmented-control calendar-view-toggle" aria-label="Vista calendario">
-          <button
-            className={view === "week" ? "is-selected" : ""}
-            onClick={() => setView("week")}
-            type="button"
-          >
-            Settimana
-          </button>
-          <button
-            className={view === "month" ? "is-selected" : ""}
-            onClick={() => setView("month")}
-            type="button"
-          >
-            Mese
-          </button>
-        </div>
-      </div>
-
-      <div className="calendar-control-row">
-        <button
-          aria-label="Periodo precedente"
-          className="ghost-button calendar-nav-button"
-          onClick={() => moveCursor(-1)}
-          type="button"
-        >
-          {"<"}
-        </button>
-        <strong>{periodTitle}</strong>
-        <button
-          aria-label="Periodo successivo"
-          className="ghost-button calendar-nav-button"
-          onClick={() => moveCursor(1)}
-          type="button"
-        >
-          {">"}
-        </button>
-        <button
-          aria-label="Nuovo evento"
-          className="add-button icon-add-button calendar-add-button"
-          onClick={() => setIsCreatingItem(true)}
-          type="button"
-        >
-          <span aria-hidden="true">+</span>
+        <button type="button" className="add-button" aria-label="Nuovo evento" onClick={() => setCreationDay(cursorDate)}>
+          + Evento
         </button>
       </div>
-
-      <div className="calendar-desktop-actions">
-        <div className="calendar-actions">
-          <div className="segmented-control" aria-label="Vista calendario">
-            <button
-              className={view === "week" ? "is-selected" : ""}
-              onClick={() => setView("week")}
-              type="button"
-            >
-              Settimana
-            </button>
-            <button
-              className={view === "month" ? "is-selected" : ""}
-              onClick={() => setView("month")}
-              type="button"
-            >
-              Mese
-            </button>
-          </div>
-          <button
-            aria-label="Evento precedente"
-            className="ghost-button calendar-nav-button"
-            onClick={() => moveCursor(-1)}
-            type="button"
-          >
-            {"<"}
-          </button>
-          <button
-            aria-label="Evento successivo"
-            className="ghost-button calendar-nav-button"
-            onClick={() => moveCursor(1)}
-            type="button"
-          >
-            {">"}
-          </button>
-          <button
-            aria-label="Nuovo evento"
-            className="add-button icon-add-button"
-            onClick={() => setIsCreatingItem(true)}
-            type="button"
-          >
-            <span aria-hidden="true">+</span>
-          </button>
-        </div>
+      <div className="calendar-period">
+        <button aria-label="Periodo precedente" className="calendar-nav-button" type="button" onClick={() => moveCursor(-1)}>‹</button>
+        <strong aria-live="polite">{periodTitle}</strong>
+        <button aria-label="Periodo successivo" className="calendar-nav-button" type="button" onClick={() => moveCursor(1)}>›</button>
+        <button className="secondary-button" type="button" onClick={() => setCursorDate(today)}>Oggi</button>
+        <input aria-label="Vai alla data" type="date" value={cursorDate}
+          onChange={event => { if (event.target.value) setCursorDate(event.target.value); }} />
       </div>
-
+      {view === "month" && (
+        <div className="calendar-weekdays" aria-hidden="true">
+          {["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"].map(day => <span key={day}>{day}</span>)}
+        </div>
+      )}
+      {shownDays.length === 0 && <p className="empty-state">Nessun evento in questi 30 giorni.</p>}
       <div className={`calendar-grid calendar-grid--${view}`}>
-        {days.map((day, dayIndex) => {
-          const dayItems = sortedItems.filter((item) => item.date === day);
+        {shownDays.map((day, dayIndex) => {
+          const dayItems = byDay.get(day);
           const isToday = day === today;
 
           return (
@@ -586,12 +562,22 @@ export default function CalendarPanel({
               onDrop={(event) => handleDayDrop(event, day)}
             >
               <div className="calendar-day-heading">
-                <strong>{formatDayLabel(day)}</strong>
-                {isToday && <span>Oggi</span>}
+                <button className="calendar-date" type="button" aria-current={isToday ? "date" : undefined}
+                  aria-label={view === "month" ? `Apri ${formatDayLabel(day)}, eventi: ${dayItems.length}` : `Aggiungi evento ${formatDayLabel(day)}`}
+                  onClick={() => {
+                    setCursorDate(day);
+                    if (view === "month") setView("day");
+                    else setCreationDay(day);
+                  }}>
+                  {view === "month" ? parseDateKey(day).getDate() : formatDayLabel(day, view === "agenda")}
+                  {view === "month" && dayItems.length > 0 && <i aria-hidden="true" />}
+                </button>
+                {isToday && view !== "month" && <span>Oggi</span>}
               </div>
 
               {dayItems.length === 0 ? (
-                <span className="calendar-empty">Libero</span>
+                <button className="calendar-empty" type="button"
+                  onClick={() => setCreationDay(day)} aria-label={`Nuovo evento ${formatDayLabel(day)}`}>+ Evento</button>
               ) : (
                 <div className="calendar-events">
                   {dayItems.map((item) => (
@@ -629,7 +615,7 @@ export default function CalendarPanel({
                       onTouchStart={(event) => handleEventTouchStart(event, item)}
                       type="button"
                     >
-                      <span>{item.startTime || "Tutto il giorno"}</span>
+                      <span>{item.startTime ? [item.startTime, item.endTime].filter(Boolean).join(" – ") : "Tutto il giorno"}</span>
                       <strong>{item.title}</strong>
                     </button>
                   ))}
@@ -655,24 +641,45 @@ export default function CalendarPanel({
         </div>
       )}
 
-      {(editingItem || isCreatingItem) && (
+      {view === "month" && (
+        <div className="calendar-month-list">
+          <h3>Eventi del mese</h3>
+          {sortedItems.filter(item => byDay.has(item.date)).map(item => (
+            <button key={item.id} type="button" className="calendar-event"
+              onTouchStart={event => handleEventTouchStart(event, item)}
+              onContextMenu={event => event.preventDefault()}
+              onClick={() => { if (performance.now() >= suppressClickUntilRef.current) setEditingItem(item); }}>
+              <span>{formatDayLabel(item.date)} · {item.startTime || "Tutto il giorno"}</span>
+              <strong>{item.title}</strong>
+            </button>
+          ))}
+          {!days.some(day => byDay.get(day).length) && <p className="focus-empty">Nessun evento questo mese.</p>}
+        </div>
+      )}
+
+      {(editingItem || creationDay) && (
         <EventModal
           item={editingItem}
+          onOpenReminder={onOpenReminder}
           onClose={() => {
             setEditingItem(null);
-            setIsCreatingItem(false);
+            setCreationDay(null);
           }}
           onDelete={(itemId) => {
             onDeleteItem(itemId);
             setEditingItem(null);
-            setIsCreatingItem(false);
+            setCreationDay(null);
           }}
-          onSubmit={(itemInput) => {
-            onSaveItem(itemInput);
+          onSubmit={(itemInput, remind) => {
+            const id = onSaveItem(itemInput);
+            if (!id) return false;
+            setCursorDate(itemInput.date);
             setEditingItem(null);
-            setIsCreatingItem(false);
+            setCreationDay(null);
+            if (remind) onOpenReminder("calendarItems", id);
+            return true;
           }}
-          today={today}
+          today={creationDay || today}
         />
       )}
 

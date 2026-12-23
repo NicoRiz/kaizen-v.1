@@ -8,17 +8,21 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test",
+    "test:focus": "node scripts/focus-reminders-check.mjs",
     "test:offline": "node scripts/offline-check.mjs",
     "test:visual": "node scripts/visual-check.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.112.3",
     "@vitejs/plugin-react": "^4.3.4",
+    "postgres": "^3.4.8",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "vite": "^6.0.5"
+    "vite": "^6.0.5",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
+    "http_ece": "^1.2.0",
     "playwright-core": "1.66.0"
   }
 }

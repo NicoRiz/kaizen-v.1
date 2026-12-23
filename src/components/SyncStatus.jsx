@@ -1,3 +1,4 @@
+import InstallApp from "./InstallApp.jsx";
 import { useRef, useState } from "react";
 
 const STATUS_LABELS = {
@@ -152,6 +153,7 @@ export default function SyncStatus({ sync }) {
               </button>
             </div>
 
+            <InstallApp />
             <div className="sync-detail-list">
               <p>
                 <strong>Stato</strong>

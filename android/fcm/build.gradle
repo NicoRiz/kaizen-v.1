@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' version '8.9.2' }
+
+def stage = file(providers.gradleProperty('stage').get())
+layout.buildDirectory.set(new File(stage, 'build'))
+def prod = providers.gradleProperty('production').get().toBoolean()
+def appId = prod ? 'it.kaizen.android' : 'it.kaizen.syncdemo'
+def releaseCode = providers.gradleProperty('code').get().toInteger()
+android {
+    namespace appId
+    compileSdk 35
+    defaultConfig {
+        applicationId appId
+        minSdk 28
+        targetSdk 35
+        versionCode releaseCode
+        versionName prod ? "1.${releaseCode}" : '0.3-test'
+    }
+    sourceSets {
+        main {
+            manifest.srcFile new File(stage, 'AndroidManifest.xml')
+            java.srcDirs = [new File(stage, 'src')]
+            res.srcDirs = [new File(stage, 'res')]
+            assets.srcDirs = [new File(stage, 'web')]
+        }
+    }
+    buildTypes { release { debuggable false } }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    implementation 'com.google.firebase:firebase-messaging:24.1.2'
+}

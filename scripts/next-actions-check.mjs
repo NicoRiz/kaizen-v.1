@@ -57,7 +57,7 @@ export async function checkNextActions(page, name, outDir) {
     await act(`${row('Azione libera')}.querySelector('.focus-move').click()`);
     assert.equal(await evaluate('document.querySelector("#pending-next-actions strong").textContent'), 'Azione libera');
     await open('Azione libera');
-    assert.deepEqual(await evaluate('[...document.querySelectorAll("[role=menuitem]")].map(b=>b.textContent.trim())'), ['Sposta nel calendario', 'Duplica in un progetto', 'Sposta in Prima o poi/Forse', 'Modifica azione', 'Elimina azione']);
+    assert.deepEqual(await evaluate('[...document.querySelectorAll("[role=menuitem]")].map(b=>b.textContent.trim())'), ['Sposta nel calendario', 'Duplica in un progetto', 'Sposta in Prima o poi/Forse', 'Configura promemoria', 'Modifica azione', 'Elimina azione']);
     assert.equal(await evaluate('(() => { const r=document.querySelector("[role=menu]").getBoundingClientRect(); return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight; })()'), true, `${name}: menu stays inside viewport`);
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'End' });
     assert.equal(await evaluate('document.activeElement.textContent.trim()'), 'Elimina azione');
@@ -143,8 +143,8 @@ export async function checkNextActions(page, name, outDir) {
     await act(`(() => { const rows=JSON.parse(localStorage.getItem('kaizen:v1:gtd:projectActions')); rows.find(a=>a.id==='pa').showInNextActions=true; localStorage.setItem('kaizen:v1:gtd:projectActions',JSON.stringify(rows)); const cache=JSON.parse(localStorage.getItem('kaizen:v1:sync:cache')); cache.records.find(r=>r.collection==='projectActions' && r.id==='pa').data.showInNextActions=true; localStorage.setItem('kaizen:v1:sync:cache',JSON.stringify(cache)); location.hash='#/home/focus'; })()`);
     await reload();
     await open('Collegata aggiornata');
-    assert.equal(await evaluate('document.querySelectorAll("[role=menuitem]")[4].textContent.trim()'), 'Rimuovi da Prossime azioni');
-    await act('document.querySelectorAll("[role=menuitem]")[4].click()');
+    assert.equal(await evaluate('[...document.querySelectorAll("[role=menuitem]")].at(-1).textContent.trim()'), 'Rimuovi da Prossime azioni');
+    await act('[...document.querySelectorAll("[role=menuitem]")].at(-1).click()');
     await act(`${dialogButton('Annulla')}.click()`);
     assert.equal((await read('projectActions')).find(a=>a.id==='pa').showInNextActions, true);
     await open('Collegata aggiornata', 'Rimuovi da Prossime azioni');

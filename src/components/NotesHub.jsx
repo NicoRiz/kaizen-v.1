@@ -1,12 +1,9 @@
-import BottomNav from "./BottomNav.jsx";
 
 const SECTION_ORDER = ["oneiros", "journal"];
 
 export default function NotesHub({
-  activeSection,
   noteSections,
   notes,
-  onNavigate,
   onOpenSection,
 }) {
   return (
@@ -51,8 +48,6 @@ export default function NotesHub({
           </div>
         </section>
       </main>
-
-      <BottomNav activeSection={activeSection} onNavigate={onNavigate} />
     </div>
   );
 }

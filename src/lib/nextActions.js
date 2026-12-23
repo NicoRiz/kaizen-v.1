@@ -63,6 +63,21 @@ export function applyNextActionCommand(data, command, { id, timestamp }) {
       throw new Error('Hai già tre priorità per oggi. Spostane prima una in Da fare.');
     return patch({ focusDate: today });
   }
+  if (type === 'set-completion') {
+    if (command.expectedCompletedAt && source.completedAt !== command.expectedCompletedAt) {
+      throw new Error('L’azione è già stata aggiornata.');
+    }
+    if (Boolean(source.completed) === command.completed) return data;
+    const changes = { completed: command.completed, completedAt: command.completed ? timestamp : null };
+    if (!command.completed && source.focusDate === command.today) {
+      const visible = nextActionViews(data);
+      const priorities = splitFocusActions(visible, command.today).today;
+      if (priorities.length >= 3 && visible.some(action => action.id === actionId && action.sourceCollection === sourceCollection)) {
+        changes.focusDate = null;
+      }
+    }
+    return patch(changes);
+  }
   if (type === 'edit') {
     const title = command.title?.trim();
     if (!title) throw new Error('Inserisci un titolo.');

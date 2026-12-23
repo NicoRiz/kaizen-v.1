@@ -1,29 +1,29 @@
 import { useMemo, useState } from "react";
-import BottomNav from "./BottomNav.jsx";
 import NoteCard from "./NoteCard.jsx";
 import NoteModal from "./NoteModal.jsx";
 
 export default function NotesSection({
-  activeSection,
   emptyMessage,
   eyebrow,
   notes,
   onBack,
   onDeleteNote,
-  onNavigate,
   onSaveNote,
   section,
   title,
 }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const [editingNote, setEditingNote] = useState(null);
 
   const sortedNotes = useMemo(
     () =>
-      [...notes].sort(
+      notes.filter(note => [note.title, note.content].some(value =>
+        (value || "").toLocaleLowerCase("it").includes(query.trim().toLocaleLowerCase("it")),
+      )).sort(
         (left, right) => new Date(right.updatedAt) - new Date(left.updatedAt),
       ),
-    [notes],
+    [notes, query],
   );
 
   function openNewNote() {
@@ -76,8 +76,13 @@ export default function NotesSection({
             </button>
           </div>
 
+          {notes.length > 0 && (
+            <input className="note-filter" type="search" value={query}
+              onChange={event => setQuery(event.target.value)}
+              aria-label={`Cerca in ${title}`} placeholder={`Cerca in ${title}`} />
+          )}
           {sortedNotes.length === 0 ? (
-            <p className="empty-state">{emptyMessage}</p>
+            <p className="empty-state">{query.trim() ? "Nessuna nota trovata." : emptyMessage}</p>
           ) : (
             <ul className="note-list">
               {sortedNotes.map((note) => (
@@ -93,14 +98,13 @@ export default function NotesSection({
         </section>
       </main>
 
-      <BottomNav activeSection={activeSection} onNavigate={onNavigate} />
-
       {isModalOpen && (
         <NoteModal
           note={editingNote}
           onClose={closeModal}
           onSubmit={(note) => {
             onSaveNote({ ...note, section });
+            setQuery("");
             closeModal();
           }}
           sectionTitle={title}

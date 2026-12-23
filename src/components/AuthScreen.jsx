@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 export default function AuthScreen({ error, isConfigured, onSubmit }) {
+  const [confirm, setConfirm] = useState(false);
   const [mode, setMode] = useState("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -14,7 +15,9 @@ export default function AuthScreen({ error, isConfigured, onSubmit }) {
     }
 
     setIsSubmitting(true);
-    await onSubmit(email.trim(), password, mode);
+    const result = await onSubmit(email.trim(), password, mode);
+    setConfirm(result === "confirm");
+    if (result === "confirm") setMode("signin");
     setIsSubmitting(false);
   }
 
@@ -23,6 +26,8 @@ export default function AuthScreen({ error, isConfigured, onSubmit }) {
       <main className="auth-panel">
         <p className="eyebrow">Kaizen Sync</p>
         <h1>KAIZEN</h1>
+        {Boolean(import.meta.env.KAIZEN_TEST_REV) && <p>Prova isolata · UI {import.meta.env.KAIZEN_TEST_REV}. Usa solo un account di test e dati fittizi.</p>}
+        {confirm && <p role="status">Conferma l’indirizzo via email, poi torna qui e accedi.</p>}
 
         <div className="segmented-control segmented-control--wide auth-toggle">
           <button
