@@ -35,7 +35,13 @@ test("Release assembly rejects the lab package and any unretired shared sender",
   assert.doesNotMatch(sql, /\b(drop|delete|truncate)\b|cron\.schedule|botimqgumvrmpvfdtaqj/i);
   assert.equal(sql.match(/enable row level security/g).length, 2);
   assert.match(sql, /revoked_at=now\(\), token=null/);
+  assert.match(sql, /create extension http with schema kaizen_fcm/i);
+  assert.doesNotMatch(sql, /\bnet\.|service_role|kaizen_fcm\.tick\(/i);
   assert.match(read("enable.sql"), /kaizen-fcm-prod-minute/);
+  assert.match(read("enable.sql"), /has_schema_privilege/);
+  for (const script of ["enable.sql", "pause.sql"]) {
+    assert.match(read(script), /call kaizen_fcm\.dispatch\(\)/);
+  }
   assert.match(read("pause.sql"), /active := false/);
   const worker = ["profile.js","index.ts","worker.js"].map(n => read("supabase/functions/kaizen-fcm/" + n)).join("");
   assert.match(worker, /it\.kaizen\.android/);

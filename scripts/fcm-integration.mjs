@@ -1,12 +1,23 @@
-// Dedicated local database only. All fixtures, including the pg_net request,
-// live in a transaction rolled back before any worker can see the queue.
+// Fresh fixture DB in the existing Unix-socket lab only. Install the checked-in
+// SQL with only the HTTPS destination replaced by an in-process loopback mock.
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import assert from "node:assert/strict";
 import postgres from "postgres";
 import { handle } from "../supabase/optional/fcm/worker.js";
 
 const socket = process.env.KAIZEN_FCM_LAB;
 assert.ok(socket?.startsWith("/workspace/scratch/") || socket?.startsWith("/tmp/"));
-const db = postgres({ host:socket, port:55444, database:"integration", user:process.env.USER, max:1 });
+const database = process.env.KAIZEN_FCM_FIXTURE || "private_dispatch_lab";
+assert.match(database, /^private_dispatch_lab[0-9]*$/);
+const options = { host:socket, port:55444, database, user:process.env.USER, max:1 };
+const db = postgres(options);
+const scheduler = postgres({...options,database:"postgres"});
+const callback = postgres(options);
+const source = name => readFileSync(new URL("../supabase/optional/fcm/" + name, import.meta.url), "utf8");
+const server = createServer();
+const labUrl = "https://botimqgumvrmpvfdtaqj.supabase.co/functions/v1/kaizen-fcm/send";
 const owner = crypto.randomUUID(), other = crypto.randomUUID(), sid = crypto.randomUUID();
 const otherSid = crypto.randomUUID();
 const binding = crypto.randomUUID(), token = "synthetic_" + crypto.randomUUID();
@@ -15,6 +26,34 @@ const rule = { kind:"event", lead:30, time:"09:00", date:event.date, paused:fals
 const config = { quiet:true, quietStart:"22:00", quietEnd:"08:00", timedEvents:true };
 const rollback = new Error("done");
 try {
+  const [gate] = await db`select current_database() as name, inet_server_addr() is null as local,
+    to_regnamespace('kaizen_fcm') is null as fresh, (select count(*) from public.kaizen_records) as rows`;
+  assert.deepEqual({...gate},{name:database,local:true,fresh:true,rows:"0"});
+  server.listen(0, "127.0.0.1");
+  await once(server,"listening");
+  const url = "http://127.0.0.1:" + server.address().port + "/send";
+  const setup = source("setup.sql").replace(labUrl,url);
+  assert.ok(setup.includes(url) && !/https?:\/\/(?!127[.]0[.]0[.]1:)|\bnet\./i.test(setup));
+  await db.unsafe(setup).simple();
+  // pg_cron lives in the cluster's postgres database. Validate the exact
+  // activation/rollback SQL here, with a transaction-local scheduler stub.
+  await db.begin(async sql=>{
+    await sql.unsafe(`create schema cron;
+      create table cron.job (jobid bigint default 1, jobname text, command text, username name default current_user, active boolean default true);
+      create function cron.schedule(text,text,text) returns void language sql as $$
+        insert into cron.job(jobname,command) values ($1,$3) $$;
+      create function cron.alter_job(job_id bigint,active boolean) returns void language sql as $$
+        update cron.job set active=$2 where jobid=$1 $$;`).simple();
+    await sql.savepoint(async tx=>{
+      await tx`grant usage on schema kaizen_fcm to anon`;
+      await tx.unsafe(source("enable.sql")).simple();
+    }).then(()=>assert.fail("Unsafe permissions accepted"),error=>assert.match(error.message,/private dispatch privileges/));
+    await sql.unsafe(source("enable.sql")).simple();
+    assert.equal((await sql`select active from cron.job`)[0].active,true);
+    await sql.unsafe(source("pause.sql")).simple();
+    assert.equal((await sql`select active from cron.job`)[0].active,false);
+    throw rollback;
+  }).catch(e=>{ if(e!==rollback) throw e; });
   await db.begin(async sql => {
     await sql`insert into auth.users(id) values (${owner}),(${other})`;
     await sql`insert into auth.sessions(id,user_id) values (${sid},${owner}),(${otherSid},${other})`;
@@ -61,7 +100,7 @@ try {
       config=jsonb_set(config,'{quiet}','false')`;
     let sends = 0;
     async function dispatch(interrupt, status=200) {
-      await sql`select kaizen_fcm.tick()`;
+      await sql`select kaizen_fcm.reserve()`;
       const [{ticket}] = await sql`select ticket from kaizen_fcm.devices`;
       assert.ok(ticket);
       const deps = {
@@ -86,28 +125,110 @@ try {
           return Response.json({name:"stub"},{status});
         },
       };
-      const request = () => new Request("https://local.invalid/send",{method:"POST",body:JSON.stringify({ticket})});
+      const request = () => new Request("https://local.invalid/send",{method:"POST",headers:{authorization:"Bearer " + ticket}});
       assert.equal((await handle(request(),deps)).status,status===200?204:503);
       assert.equal((await handle(request(),deps)).status,204);
     }
+    await dispatch(()=>edit({...active,date:"2099-12-20"}));
+    assert.equal(sends,0);
+    await edit(active);
+    await sql`update kaizen_fcm.devices set expires=null, attempted_at=null`;
     await dispatch(()=>edit({...active,completed:true}));
     assert.equal(sends,0);
     await edit(active);
-    await sql`update kaizen_fcm.devices set expires=null`;
+    await sql`update kaizen_fcm.devices set expires=null, attempted_at=null`;
     await dispatch(null,503);
     const [{delivery}] = await sql`select delivery from kaizen_fcm.devices`;
-    await sql`update kaizen_fcm.devices set expires=null`;
+    await sql`update kaizen_fcm.devices set expires=null, attempted_at=null`;
     await dispatch();
     assert.equal((await sql`select delivery from kaizen_fcm.devices`)[0].delivery,delivery);
-    await sql`select kaizen_fcm.tick()`;
+    await sql`select kaizen_fcm.reserve()`;
     assert.equal(sends,2);
     assert.equal((await sql`select ticket from kaizen_fcm.devices`)[0].ticket,null);
+    await sql`update kaizen_fcm.devices set delivered='{}', attempted_at=null`;
+    const [{expired}] = await sql`select (kaizen_fcm.reserve())[1] as expired`;
+    assert.ok(expired);
+    await sql`update kaizen_fcm.devices set expires=now()-interval '1 second'`;
+    assert.equal((await sql`select kaizen_fcm_exchange(${expired}) as result`)[0].result,null);
     await auth(owner);
     await sql`select kaizen_fcm_revoke(${binding})`;
     await sql`reset role`;
     assert.equal((await sql`select * from kaizen_fcm.devices where revoked_at is null or token is not null`).length,0);
-    console.log("PASS real SQL tick, stale lease invalidation, simulated FCM retry/dedup, device revocation");
+    console.log("PASS private permit, move/cancel before confirmation, expiry, stale lease invalidation, simulated FCM retry/dedup, device revocation");
     throw rollback;
   });
-} catch(e) { if(e!==rollback) throw e; }
-finally { await db.end(); }
+} catch(e) {
+  if(e!==rollback) throw e;
+  await loopback();
+} finally {
+  server.close();
+  await Promise.all([db.end(),scheduler.end(),callback.end()]);
+}
+
+async function loopback() {
+  const [acl] = await db`select bool_or(has_schema_privilege(r,'kaizen_fcm','usage')
+    or has_function_privilege(r,'kaizen_fcm.dispatch()','execute')
+    or has_function_privilege(r,'kaizen_fcm.reserve()','execute')
+    or has_table_privilege(r,'kaizen_fcm.devices','select')) as exposed
+    from (values ('anon'),('authenticated')) roles(r)`;
+  assert.equal(acl.exposed,false);
+  let calls=0, sends=0, failure;
+  server.on("request",async (req,res)=>{
+    try {
+      ++calls;
+      assert.equal(req.url,"/send");
+      assert.equal(req.method,"POST");
+      assert.equal(req.headers["content-length"],"0");
+      const dispatch = () => handle(new Request("http://127.0.0.1/send",{
+        method:req.method, headers:req.headers,
+      }),{
+        config:()=>({project:"stub-only",senderConfigured:true}),
+        accessToken:async()=>"fixture",
+        rpc:(name,args)=>callback.begin(async sql=>{
+          await sql`set local role anon`;
+          const [row] = name==="exchange" ? await sql`select kaizen_fcm_exchange(${args.p_ticket}) as result` :
+            name==="confirm" ? await sql`select kaizen_fcm_confirm(${args.p_receipt}) as result` :
+            await sql`select kaizen_fcm_finish(${args.p_receipt},${args.p_status}) as result`;
+          return row.result;
+        }),
+        send:async(_url,opts)=>{
+          assert.equal(JSON.parse(opts.body).message.token,token);
+          ++sends;
+          return Response.json({name:"fixture"});
+        },
+      });
+      assert.equal((await dispatch()).status,204);
+      assert.equal((await dispatch()).status,204);
+      res.writeHead(204).end();
+    } catch (e) {failure=e; res.writeHead(503).end();}
+  });
+  const [counts] = await db`select count(*) as n from net.http_request_queue`;
+  assert.equal(counts.n,"0");
+  await db`insert into auth.users(id) values (${owner})`;
+  await db`insert into auth.sessions(id,user_id) values (${sid},${owner})`;
+  await db`insert into kaizen_records(user_id,collection,id,data)
+    values (${owner},'calendarItems','synthetic',jsonb_build_object('date',to_char(now() at time zone 'UTC','YYYY-MM-DD'),
+    'startTime',to_char(now() at time zone 'UTC','HH24:MI')))`;
+  await db`insert into kaizen_fcm.devices(device,owner,session_id,token,zone,config,enrolled)
+    values(${binding},${owner},${sid},${token},'UTC',${db.json({...config,quiet:false})},now()-interval '1 hour')`;
+  const [{id}] = await scheduler`select cron.schedule_in_database(${"fixture-"+owner},'5 seconds',
+    'call kaizen_fcm.dispatch()',${database}) as id`;
+  let result;
+  try {
+    for(let attempt=0;attempt<40;attempt++){
+      await new Promise(resolve=>setTimeout(resolve,300));
+      [result] = await scheduler`select status,return_message from cron.job_run_details where jobid=${id} and end_time is not null limit 1`;
+      if (result) break;
+    }
+  } finally {
+    await scheduler`select cron.alter_job(job_id:=${id},active:=false)`;
+    await db`update kaizen_fcm.devices set revoked_at=now(),token=null where device=${binding}`;
+  }
+  if(failure) throw failure;
+  assert.equal(result?.status,"succeeded",result?.return_message);
+  assert.equal(calls,1);
+  assert.equal(sends,1);
+  assert.equal((await db`select count(*) as n from net.http_request_queue`)[0].n,"0");
+  assert.equal((await scheduler`select active from cron.job where jobid=${id}`)[0].active,false);
+  console.log("PASS pg_cron → direct pgsql-http → loopback worker → separate anon RPC, replay ignored, pg_net empty, job disabled");
+}

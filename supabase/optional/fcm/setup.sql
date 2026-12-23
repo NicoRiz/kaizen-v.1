@@ -2,6 +2,9 @@
 begin;
 create schema kaizen_fcm;
 revoke all on schema kaizen_fcm from public, anon, authenticated;
+-- Synchronous pgsql-http in the private schema only. A conflicting installation
+-- must fail closed. Never enqueue capabilities, headers or payloads in pg_net.
+create extension http with schema kaizen_fcm;
 create table kaizen_fcm.preferences (
   owner uuid primary key,
   rules jsonb not null default '{}'
@@ -210,9 +213,12 @@ begin
   end if;
 end $$;
 
-create function kaizen_fcm.tick() returns void language plpgsql set search_path='' as $$
-declare d kaizen_fcm.devices; pending jsonb; nonce uuid; dispatched int := 0;
+create function kaizen_fcm.reserve() returns uuid[] language plpgsql set search_path='' as $$
+declare d kaizen_fcm.devices; pending jsonb; nonce uuid; permits uuid[] := '{}';
 begin
+  if not pg_try_advisory_xact_lock(534099020481::bigint) or exists(
+    select from kaizen_fcm.devices where attempted_at >= date_trunc('minute',now())
+  ) then return permits; end if;
   update kaizen_fcm.devices expired set revoked_at=now(), token=null, batch=null, delivery=null, ticket=null, receipt=null, expires=null, confirmed=false
     where revoked_at is null and not exists(select from auth.sessions s
       where s.id=expired.session_id and s.user_id=expired.owner and (s.not_after is null or s.not_after>now()));
@@ -223,20 +229,51 @@ begin
     nonce := gen_random_uuid();
     update kaizen_fcm.devices set attempted_at=now(),batch=pending,ticket=nonce,receipt=null,confirmed=false,expires=now()+interval '50 seconds',
       delivery=case when batch=pending then delivery else gen_random_uuid() end where device=d.device;
-    perform net.http_post(url:='https://botimqgumvrmpvfdtaqj.supabase.co/functions/v1/kaizen-fcm/send',
-      body:=jsonb_build_object('ticket',nonce),timeout_milliseconds:=20000);
-    -- Bound scheduler invocations, including retries. Defer overflow fairly.
-    dispatched := dispatched + 1;
-    exit when dispatched >= 8;
+    permits := array_append(permits,nonce);
+    exit when cardinality(permits) >= 8;
   end loop;
+  return permits;
 end $$;
-revoke all on all functions in schema kaizen_fcm from public,anon,authenticated;
+
+-- Top-level CALL from cron only. Commit before HTTPS so the separate PostgREST
+-- transaction can atomically consume the permit without waiting on our locks.
+-- No SET clause or SECURITY DEFINER on a procedure doing transaction control.
+create procedure kaizen_fcm.dispatch() language plpgsql security invoker as $$
+declare
+  permits uuid[] := kaizen_fcm.reserve();
+  nonce uuid;
+  deadline timestamptz := statement_timestamp() + interval '28 seconds';
+  status_code integer;
+  failed boolean := false;
+begin
+  if cardinality(permits)=0 then return; end if;
+  commit;
+  perform pg_catalog.set_config('http.timeout_msec','18000',true);
+  foreach nonce in array permits loop
+    if clock_timestamp() >= deadline then failed := true; exit; end if;
+    begin
+      select r.status into status_code from kaizen_fcm.http((
+        'POST','https://botimqgumvrmpvfdtaqj.supabase.co/functions/v1/kaizen-fcm/send',
+        array[kaizen_fcm.http_header('Authorization','Bearer ' || nonce::text)],
+        'application/octet-stream','')::kaizen_fcm.http_request) r;
+      if status_code is distinct from 204 then failed := true; end if;
+    exception when others then
+      -- Never log provider responses, headers or the lease. A later minute
+      -- rechecks current data and preserves the delivery ID on uncertain retry.
+      failed := true;
+    end;
+  end loop;
+  if failed then raise exception 'Kaizen dispatch incomplete'; end if;
+end $$;
+revoke all on procedure kaizen_fcm.dispatch() from public,anon,authenticated;
+revoke all on function kaizen_fcm.reserve(), kaizen_fcm.due(kaizen_fcm.devices,timestamptz)
+ from public,anon,authenticated;
 revoke all on function public.kaizen_fcm_rules(jsonb,boolean),public.kaizen_fcm_register(uuid,text,text,jsonb),
  public.kaizen_fcm_revoke(uuid),public.kaizen_fcm_exchange(uuid),public.kaizen_fcm_confirm(uuid),public.kaizen_fcm_finish(uuid,int)
  from public,anon,authenticated;
 grant execute on function public.kaizen_fcm_rules(jsonb,boolean),public.kaizen_fcm_register(uuid,text,text,jsonb),
  public.kaizen_fcm_revoke(uuid) to authenticated;
--- Only a cryptographically random, short-lived capability issued by tick can
+-- Only a cryptographically random, short-lived capability issued by reserve can
 -- claim a delivery. No direct table access or service key for the worker.
 grant execute on function public.kaizen_fcm_exchange(uuid),public.kaizen_fcm_confirm(uuid),public.kaizen_fcm_finish(uuid,int) to anon;
 commit;

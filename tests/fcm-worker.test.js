@@ -6,7 +6,7 @@ const conf = (o = origin) => new Request("https://test.invalid/kaizen-fcm/config
   method:"POST", headers:{origin:o, authorization:"Bearer fixture"},
 });
 const send = () => new Request("https://test.invalid/kaizen-fcm/send", {
-  method:"POST", body:JSON.stringify({ticket:crypto.randomUUID()}),
+  method:"POST", headers:{authorization:"Bearer " + crypto.randomUUID()},
 });
 const config = () => ({project:"isolated",sender:"fixture",app:"fixture",key:"client",pem:"never sent",email:"never sent"});
 
@@ -58,4 +58,37 @@ test("An Android client can register before server authorization, with dispatch 
   assert.equal((await response.json()).senderConfigured,false);
   assert.equal((await handle(send(),deps)).status,503);
   assert.equal(exchange,false);
+});
+
+test("Public callers cannot pass dispatch data, choose recipients or reuse the JSON ticket route",async()=>{
+  let touches=0;
+  const denied=()=>{ touches++; throw Error("unexpected worker access"); };
+  const deps={config:denied, rpc:denied, accessToken:denied, send:denied};
+  const path="https://test.invalid/kaizen-fcm/send";
+  const headers={authorization:"Bearer "+crypto.randomUUID()};
+  for (const req of [
+    new Request(path,{method:"POST"}),
+    new Request(path,{method:"POST",headers:{authorization:"Bearer bad"}}),
+    new Request(path,{method:"POST",body:JSON.stringify({ticket:crypto.randomUUID()})}),
+    new Request(path+"?recipient=other",{method:"POST",headers}),
+    new Request(path,{method:"POST",headers,body:'{"message":"forbidden"}'}),
+    new Request(path,{method:"POST",headers:{...headers,"content-length":"1000000"}}),
+  ]) {
+    const r=await handle(req,deps);
+    assert.equal(r.status,403);
+    assert.equal(await r.text(),"");
+  }
+  assert.equal(touches,0);
+});
+
+test("Well-shaped guesses are bounded and cannot initiate OAuth or inspect account state",async()=>{
+  const {handle:isolated}=await import("../supabase/optional/fcm/worker.js?burst");
+  let reads=0,oauth=0;
+  const deps={config,rpc:async name=>{assert.equal(name,"exchange"); reads++; return null;},
+    accessToken:async()=>{oauth++;}};
+  const replies=await Promise.all(Array.from({length:32},()=>isolated(send(),deps)));
+  assert.equal(reads,16);
+  assert.equal(oauth,0);
+  assert.equal(replies.filter(r=>r.status===429).length,16);
+  assert.ok(replies.every(r=>[204,429].includes(r.status) && !r.body));
 });

@@ -6,7 +6,15 @@ const headers = {
   "Access-Control-Allow-Methods":"POST, OPTIONS",
   "Cache-Control":"private, no-store",
 };
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// Discard malformed calls before any DB work. Per-isolate burst protection
+// limits even well-formed guesses. The DB imposes the global issuance limit.
+const permit = /^Bearer ([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/;
+let windowEnd = 0, checks = 0;
+function admit() {
+  const now = Date.now();
+  if (now >= windowEnd) { windowEnd = now + 1000; checks = 0; }
+  return ++checks <= 16;
+}
 
 export async function handle(request, { config, authenticate, rpc, accessToken, send, now = Date.now }) {
   const end = status => new Response(null, { status, headers });
@@ -21,8 +29,10 @@ export async function handle(request, { config, authenticate, rpc, accessToken, 
       return Response.json({ project, sender, app, key, senderConfigured, packageName }, { headers });
     }
     if (!path.endsWith("/send") || request.method !== "POST") return end(404);
-    const { ticket } = await request.json();
-    if (!uuid.test(ticket)) return end(403);
+    const ticket = permit.exec(request.headers.get("authorization") || "")?.[1];
+    if (!ticket || new URL(request.url).search || request.headers.has("transfer-encoding") ||
+        (request.headers.get("content-length") ?? (request.body ? "unknown" : "0")) !== "0") return end(403);
+    if (!admit()) return end(429);
     const { project, senderConfigured } = config();
     if (senderConfigured === false) return end(503);
     const job = await rpc("exchange", { p_ticket:ticket });
