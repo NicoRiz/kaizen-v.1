@@ -15,7 +15,7 @@ function fixture() {
 const command = (data, type, values = {}, collection = 'nextActions', id = 'op') => applyNextActionCommand(data,
   { type, actionId: collection === 'nextActions' ? 'n' : 'pa', sourceCollection: collection, ...values }, { id, timestamp });
 
-test('Focus projects only explicit project references, without copying the original or adding project controls', () => {
+test('Focus projects only explicit project references, without copying the original', () => {
   const data = fixture();
   assert.deepEqual(nextActionViews(data).map(a => [a.id, a.sourceCollection]), [['n', 'nextActions'], ['pa', 'projectActions']]);
   data.projectActions.push({ id: 'other', projectId: 'p1', title: 'Not promoted', completed: false });
@@ -192,4 +192,42 @@ test('Today supports existing promoted project actions and refuses a fourth open
   assert.equal(splitFocusActions(nextActionViews(first),'2026-10-27').today.length,3);
   first.projectActions[0].completed = true;
   assert.equal(splitFocusActions(nextActionViews(first),'2026-10-27').today.length,2);
+});
+
+
+test('project Focus selector changes one synced source, never the calendar or a standalone action', () => {
+  const data = fixture(), today = '2026-10-27';
+  data.projectActions[0] = { id: 'pa', projectId: 'p1', title: 'Originale', completed: false, order: 2, createdAt: '2026-10-26T09:00:00.000Z', updatedAt: '2026-10-26T09:00:00.000Z' };
+  const select = (state, destination) => command(state, 'project-focus', { destination, today }, 'projectActions');
+  const records = recordsFromData(data, timestamp);
+  const marked = select(data, 'today');
+  assert.equal(select(marked, 'today'), marked);
+  assert.equal(marked.calendarItems, data.calendarItems);
+  assert.equal(marked.nextActions, data.nextActions);
+  assert.deepEqual(marked.projectActions, [{ ...data.projectActions[0], updatedAt: timestamp, showInNextActions: true, focusDate: today }]);
+  const changes = diffDataRecords(records, marked, NEXT_ACTION_COLLECTIONS, timestamp);
+  assert.deepEqual(changes.map(r => [r.collection, r.id]), [['projectActions', 'pa']]);
+  const remote = changes.map(r => deserializeRecordFromSupabase(serializeRecordForSupabase(r, 'test-user')));
+  const synced = dataFromRecords(applyChangedRecords(records, remote));
+  assert.deepEqual(splitFocusActions(nextActionViews(synced), today).today.map(a => a.id), ['pa']);
+  assert.equal(splitFocusActions(nextActionViews(synced), '2026-10-28').today.length, 0);
+  const pending = select(synced, 'pending');
+  assert.equal(pending.projectActions[0].focusDate, null);
+  assert.equal(nextActionViews(pending).length, 2);
+  const hidden = select(pending, 'none');
+  assert.equal(nextActionViews(hidden).length, 1);
+  assert.equal(hidden.projectActions[0].id, 'pa');
+});
+
+test('direct promotion rejects completed, inactive and fourth priorities without partially linking', () => {
+  const data = fixture(), today = '2026-10-27';
+  const promote = () => command(data, 'project-focus', { destination: 'today', today }, 'projectActions');
+  assert.throws(promote, /non disponibile/);
+  Object.assign(data.projectActions[0], { completed: false, projectId: 'p2', showInNextActions: false, focusDate: today });
+  assert.throws(promote, /non disponibile/);
+  data.projectActions[0].projectId = 'p1';
+  data.nextActions = ['a','b','c'].map(id => ({ id, focusDate: today }));
+  assert.throws(promote, /tre priorità/);
+  assert.equal(data.projectActions[0].showInNextActions, false);
+  assert.equal(nextActionViews(data).length, 3);
 });

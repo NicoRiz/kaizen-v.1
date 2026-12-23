@@ -5,9 +5,11 @@ import { STORAGE_KEYS } from './kaizenData.js';
 export const NEXT_ACTION_COLLECTIONS = ['nextActions', 'projectActions', 'calendarItems', 'somedayMaybe'];
 const isSource = name => ['nextActions', 'projectActions'].includes(name);
 
-// Read existing promoted project references without adding project features.
+export const isActiveProject = project => !project.status || project.status === 'active';
+
+// Project actions keep their own identity and completion in both views.
 export function nextActionViews(data) {
-  const activeProjects = new Set(data.projects.filter(project => !project.status || project.status === 'active').map(project => project.id));
+  const activeProjects = new Set(data.projects.filter(isActiveProject).map(project => project.id));
   return [
     ...data.nextActions.filter(action => action.showInNextActions !== false).map(action => ({ ...action, sourceCollection: 'nextActions' })),
     ...data.projectActions.filter(action => action.showInNextActions && activeProjects.has(action.projectId))
@@ -52,16 +54,29 @@ export function applyNextActionCommand(data, command, { id, timestamp }) {
   const source = data[sourceCollection].find(action => action.id === actionId);
   if (!source) throw new Error('L’azione non è più disponibile.');
   const patch = changes => ({ ...data, [sourceCollection]: data[sourceCollection].map(action => action.id === actionId ? { ...action, ...changes, updatedAt: timestamp } : action) });
+  function checkTodaySlot(alreadyToday) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(command.today || '')) throw new Error('Data non valida.');
+    if (!alreadyToday && splitFocusActions(nextActionViews(data), command.today).today.length >= 3)
+      throw new Error('Hai già tre priorità per oggi. Spostane prima una in Da fare.');
+  }
+  if (type === 'project-focus') {
+    const { destination } = command;
+    if (sourceCollection !== 'projectActions' || source.completed ||
+        !data.projects.some(project => project.id === source.projectId && isActiveProject(project)) ||
+        !['none', 'pending', 'today'].includes(destination)) throw new Error('Azione non disponibile.');
+    const showInNextActions = destination !== 'none';
+    const focusDate = destination === 'today' ? command.today : null;
+    const unchanged = Boolean(source.showInNextActions) === showInNextActions && (source.focusDate ?? null) === focusDate;
+    if (destination === 'today') checkTodaySlot(unchanged);
+    if (unchanged) return data;
+    return patch({ showInNextActions, focusDate });
+  }
   if (type === 'focus-today' || type === 'focus-clear') {
     if (source.completed || !nextActionViews(data).some(action => action.id === actionId && action.sourceCollection === sourceCollection))
       throw new Error('L’azione non è più disponibile.');
     if (type === 'focus-clear') return source.focusDate == null ? data : patch({ focusDate: null });
-    const today = command.today;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(today || '')) throw new Error('Data non valida.');
-    if (source.focusDate === today) return data;
-    if (splitFocusActions(nextActionViews(data), today).today.length >= 3)
-      throw new Error('Hai già tre priorità per oggi. Spostane prima una in Da fare.');
-    return patch({ focusDate: today });
+    checkTodaySlot(source.focusDate === command.today);
+    return source.focusDate === command.today ? data : patch({ focusDate: command.today });
   }
   if (type === 'set-completion') {
     if (command.expectedCompletedAt && source.completedAt !== command.expectedCompletedAt) {
