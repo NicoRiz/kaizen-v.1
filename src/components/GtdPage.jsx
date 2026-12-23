@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { isActiveProject } from "../lib/nextActions.js";
 import { orderedProjectActions, projectAreaIds } from "../lib/projects.js";
 import ScheduleTaskModal from "./ScheduleTaskModal.jsx";
 import { AreaBadge, ProjectProgress } from "./ProgressUi.jsx";
@@ -454,6 +455,37 @@ function ProjectModal({
   );
 }
 
+function ProjectFocus({ action, today, onCommand }) {
+  const [error, setError] = useState("");
+  const destination = !action.showInNextActions ? "none" : action.focusDate === today ? "today" : "pending";
+
+  function changeFocus(event) {
+    try {
+      onCommand({
+        type: "project-focus", sourceCollection: "projectActions",
+        actionId: action.id, destination: event.target.value,
+      });
+      setError("");
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  return (
+    <>
+      <label className="project-focus">
+        Focus
+        <select aria-label={`Focus per ${action.title}`} value={destination} onChange={changeFocus}>
+          <option value="none">No</option>
+          <option value="pending">Da fare</option>
+          <option value="today">Oggi</option>
+        </select>
+      </label>
+      {error && <span className="next-action-feedback is-error" role="alert">{error}</span>}
+    </>
+  );
+}
+
 function ProjectsTab({
   areas,
   emptyMessage = "Nessun progetto.",
@@ -461,6 +493,7 @@ function ProjectsTab({
   onCreateProject,
   onDeleteProject,
   onMoveProject,
+  onNextActionCommand,
   onToggleProjectAction,
   onUpdateProject,
   onScheduleTask,
@@ -563,6 +596,7 @@ function ProjectsTab({
                           >
                             <label className="task-check">
                               <input
+                                aria-label={`${action.completed ? "Riapri" : "Completa"} azione ${action.title}`}
                                 checked={action.completed}
                                 onChange={() => onToggleProjectAction(project.id, action.id)}
                                 type="checkbox"
@@ -572,23 +606,28 @@ function ProjectsTab({
                             <div className="task-content">
                               <strong>{action.title}</strong>
                             </div>
-                            <button
-                              aria-label={`Pianifica ${action.title} nel calendario`}
-                              className="secondary-button schedule-button"
-                              onClick={() =>
-                                setSchedulingTask({
-                                  sourceCollection: "projectActions",
-                                  sourceProjectId: project.id,
-                                  sourceProjectTitle: project.title,
-                                  sourceTaskId: action.id,
-                                  title: action.title,
-                                  description: action.description || "",
-                                })
-                              }
-                              type="button"
-                            >
-                              Calendario
-                            </button>
+                            <div className="project-action-tools">
+                              {!action.completed && isActiveProject(project) && (
+                                <ProjectFocus action={action} today={today} onCommand={onNextActionCommand} />
+                              )}
+                              <button
+                                aria-label={`Pianifica ${action.title} nel calendario`}
+                                className="secondary-button schedule-button"
+                                onClick={() =>
+                                  setSchedulingTask({
+                                    sourceCollection: "projectActions",
+                                    sourceProjectId: project.id,
+                                    sourceProjectTitle: project.title,
+                                    sourceTaskId: action.id,
+                                    title: action.title,
+                                    description: action.description || "",
+                                  })
+                                }
+                                type="button"
+                              >
+                                Calendario
+                              </button>
+                            </div>
                           </li>
                         ))}
                       </ul>
@@ -734,6 +773,7 @@ export default function GtdPage({
   onDeleteSomedayMaybe,
   onDeleteWaitingFor,
   onSaveArchiveItem,
+  onNextActionCommand,
   onToggleProjectAction,
   onSaveSomedayMaybe,
   onSaveWaitingFor,
@@ -780,6 +820,7 @@ export default function GtdPage({
               onDeleteProject={onDeleteProject}
               moveLabel="Sposta in Prima o poi / Forse"
               onMoveProject={onMoveProjectToSomedayMaybe}
+              onNextActionCommand={onNextActionCommand}
               onToggleProjectAction={onToggleProjectAction}
               onUpdateProject={onUpdateProject}
               onScheduleTask={onScheduleTask}

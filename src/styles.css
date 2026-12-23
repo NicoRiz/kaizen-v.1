@@ -3445,6 +3445,40 @@ h2 {
 }
 .task-check span { pointer-events: none; }
 .project-actions .task-check { min-width: 40px; min-height: 44px; }
+.project-action-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  grid-column: 1 / -1;
+}
+.project-action-tools .schedule-button,
+.project-focus {
+  min-height: 44px;
+  border-radius: 12px;
+  font-size: .8rem;
+}
+.project-focus {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 10px;
+  color: var(--accent);
+  font-weight: 700;
+  background: var(--accent-soft);
+}
+.project-focus select {
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.project-action-tools [role="alert"] { order: 1; flex-basis: 100%; }
+@media (min-width: 720px) {
+  .project-action-tools { grid-column: 3; max-width: 270px; justify-content: flex-end; }
+}
 
 
 @media (min-width: 901px) {

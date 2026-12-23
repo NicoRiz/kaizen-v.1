@@ -1179,6 +1179,7 @@ export default function App() {
           onDeleteSomedayMaybe={deleteSomedayMaybe}
           onDeleteWaitingFor={deleteWaitingFor}
           onSaveArchiveItem={saveArchiveItem}
+          onNextActionCommand={commandNextAction}
           onToggleProjectAction={toggleProjectAction}
           onScheduleTask={scheduleTaskInCalendar}
           onSaveSomedayMaybe={saveSomedayMaybe}
