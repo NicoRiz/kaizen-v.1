@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import { BasicItemModal, ItemList } from "./ListItems.jsx";
+import Archive from "./Archive.jsx";
 import { isActiveProject } from "../lib/nextActions.js";
 import { orderedProjectActions, projectAreaIds } from "../lib/projects.js";
 import ScheduleTaskModal from "./ScheduleTaskModal.jsx";
@@ -10,107 +12,6 @@ const TABS = [
   { key: "someday", label: "Prima o poi / Forse" },
   { key: "archive", label: "Archivio" },
 ];
-
-function formatItemDate(value) {
-  return new Intl.DateTimeFormat("it-IT", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  }).format(new Date(value));
-}
-
-export function BasicItemModal({
-  item,
-  mode,
-  onClose,
-  onSubmit,
-  titleLabel = "Titolo",
-  bodyLabel = "Descrizione",
-  onDownloadAttachment,
-  children,
-  error,
-}) {
-  const [title, setTitle] = useState(item?.title || "");
-  const [body, setBody] = useState(item?.description || item?.content || "");
-
-  function handleSubmit(event) {
-    event.preventDefault();
-
-    if (!title.trim()) {
-      return;
-    }
-
-    onSubmit({
-      id: item?.id,
-      title,
-      description: body,
-      content: body,
-    });
-  }
-
-  return (
-    <div className="modal-backdrop" role="presentation">
-      <section
-        aria-labelledby="basic-item-modal-title"
-        aria-modal="true"
-        className="modal"
-        role="dialog"
-      >
-        <div className="modal-heading">
-          <h2 id="basic-item-modal-title">{mode}</h2>
-          <button
-            aria-label="Chiudi"
-            className="ghost-button"
-            onClick={onClose}
-            type="button"
-          >
-            x
-          </button>
-        </div>
-
-        <form className="note-form" onSubmit={handleSubmit}>
-          <label>
-            {titleLabel}
-            <input
-              autoFocus
-              onChange={(event) => setTitle(event.target.value)}
-              type="text"
-              value={title}
-            />
-          </label>
-          {item?.attachments?.length > 0 && (
-            <div className="attachment-list">
-              <strong>Allegati</strong>
-              {item.attachments.map((attachment) => (
-                <button key={attachment.id} onClick={() => onDownloadAttachment(attachment)} type="button">
-                  <span>{attachment.name}</span>
-                  <small>{Math.max(1, Math.round(attachment.size / 1024))} KB · Scarica</small>
-                </button>
-              ))}
-            </div>
-          )}
-          <label>
-            {bodyLabel}
-            <textarea
-              onChange={(event) => setBody(event.target.value)}
-              value={body}
-            />
-          </label>
-          {children}
-          {error && <p role="alert">{error}</p>}
-          <div className="modal-actions">
-            <button className="secondary-button" onClick={onClose} type="button">
-              Annulla
-            </button>
-            <button className="submit-button" disabled={!title.trim()} type="submit">
-              Salva
-            </button>
-          </div>
-        </form>
-      </section>
-    </div>
-  );
-}
 
 function ProjectModal({
   areas,
@@ -670,80 +571,26 @@ function ProjectsTab({
 }
 
 function EditableList({
-  bodyKey = "description",
-  bodyLabel = "Descrizione",
-  emptyMessage,
-  items,
-  modalTitle,
-  onDelete,
-  onSave,
-  searchable = false,
-  onDownloadAttachment,
+  emptyMessage, items, modalTitle, onDelete, onSave,
 }) {
   const [editingItem, setEditingItem] = useState(null);
-  const [search, setSearch] = useState("");
-  const [error, setError] = useState('');
-  const visibleItems = useMemo(() => {
-    const cleanSearch = search.trim().toLowerCase();
-
-    if (!cleanSearch) {
-      return items;
-    }
-
-    return items.filter((item) =>
-      `${item.title} ${item[bodyKey] || ""}`.toLowerCase().includes(cleanSearch),
-    );
-  }, [bodyKey, items, search]);
+  const [error, setError] = useState("");
 
   return (
     <section className="gtd-tab-panel">
-      <div className="list-toolbar">
-        {searchable && (
-          <input
-            aria-label="Cerca archivio"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Cerca"
-            type="search"
-            value={search}
-          />
-        )}
-      </div>
-
       {error && !editingItem && <p role="alert">{error}</p>}
-      {visibleItems.length === 0 ? (
-        <p className="empty-state">{emptyMessage}</p>
-      ) : (
-        <ul className="note-list">
-          {visibleItems.map((item) => (
-            <li className="note-card" key={item.id}>
-              <button
-                className="note-card-main"
-                onClick={() => { setError(''); setEditingItem(item); }}
-                type="button"
-              >
-                <span>{formatItemDate(item.createdAt)}</span>
-                <strong>{item.title}</strong>
-                <p>{item[bodyKey] || "Nessuna descrizione."}</p>
-              </button>
-              <button
-                aria-label={`Elimina ${item.title}`}
-                className="delete-button"
-                onClick={() => {
-                  try { onDelete(item.id); setError(''); }
-                  catch (failure) { setError(failure.message); }
-                }}
-                type="button"
-              >
-                x
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-
+      <ItemList
+        items={items}
+        emptyMessage={emptyMessage}
+        bodyKey="description"
+        onEdit={item => { setError(""); setEditingItem(item); }}
+        onDelete={id => {
+          try { onDelete(id); setError(""); }
+          catch (failure) { setError(failure.message); }
+        }}
+      />
       {editingItem && (
         <BasicItemModal
-          bodyLabel={bodyLabel}
           item={editingItem}
           mode={modalTitle}
           error={error}
@@ -754,7 +601,6 @@ function EditableList({
             try { onSave(itemInput); setEditingItem(null); setError(''); }
             catch (failure) { setError(failure.message); }
           }}
-          onDownloadAttachment={onDownloadAttachment}
         />
       )}
     </section>
@@ -764,6 +610,11 @@ function EditableList({
 export default function GtdPage({
   areas,
   archiveItems,
+  archiveFolders,
+  inArchive,
+  onNavigate,
+  canUpload,
+  onSaveArchiveFolder,
   onDeleteArchiveItem,
   onCreateProject,
   onDownloadArchiveAttachment,
@@ -785,7 +636,14 @@ export default function GtdPage({
   waitingFor,
   today,
 }) {
-  const [activeTab, setActiveTab] = useState("projects");
+  const [gtdTab, setGtdTab] = useState("projects");
+  const activeTab = inArchive ? "archive" : gtdTab;
+
+  function selectTab(key) {
+    if (key === "archive") return onNavigate("archive");
+    setGtdTab(key);
+    if (inArchive) onNavigate("gtd");
+  }
 
   return (
     <div className="app-shell">
@@ -793,18 +651,18 @@ export default function GtdPage({
         <header className="topbar section-topbar">
           <div>
             <p className="eyebrow">Sistema</p>
-            <h1>GTD</h1>
+            <h1>{inArchive ? "Archivio" : "GTD"}</h1>
           </div>
         </header>
 
         <section className="panel">
-          <div className="tab-list" role="tablist" aria-label="Sezioni GTD">
+          <div className="tab-list gtd-tabs" role="tablist" aria-label="Sezioni GTD">
             {TABS.map((tab) => (
               <button
                 aria-selected={activeTab === tab.key}
                 className={activeTab === tab.key ? "is-selected" : ""}
                 key={tab.key}
-                onClick={() => setActiveTab(tab.key)}
+                onClick={() => selectTab(tab.key)}
                 role="tab"
                 type="button"
               >
@@ -869,16 +727,14 @@ export default function GtdPage({
           )}
 
           {activeTab === "archive" && (
-            <EditableList
-              bodyKey="content"
-              bodyLabel="Contenuto"
-              emptyMessage="Archivio vuoto."
+            <Archive
               items={archiveItems}
+              folders={archiveFolders}
+              canUpload={canUpload}
               onDownloadAttachment={onDownloadArchiveAttachment}
-              modalTitle="Archivio"
               onDelete={onDeleteArchiveItem}
               onSave={onSaveArchiveItem}
-              searchable
+              onSaveFolder={onSaveArchiveFolder}
             />
           )}
         </section>

@@ -1,3 +1,4 @@
+import AttachmentPicker from "./AttachmentPicker.jsx";
 import { useMemo, useState } from "react";
 
 const ACTION_DESTINATIONS = [
@@ -310,20 +311,7 @@ export default function ClarifyInboxModal({
                 </label>
               )}
               {nonActionableDestination === "archive" && (
-                <label className="attachment-picker">
-                  Allegati
-                  <input
-                    multiple
-                    onChange={(event) => setAttachments(Array.from(event.target.files || []))}
-                    type="file"
-                  />
-                  <span>Puoi selezionare file di qualsiasi tipo.</span>
-                  {attachments.length > 0 && (
-                    <ul>
-                      {attachments.map((file) => <li key={`${file.name}-${file.size}`}>{file.name}</li>)}
-                    </ul>
-                  )}
-                </label>
+                <AttachmentPicker attachments={attachments} onChange={setAttachments} />
               )}
             </>
           )}

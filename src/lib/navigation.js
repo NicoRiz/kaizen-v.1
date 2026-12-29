@@ -1,5 +1,6 @@
 export const APP_ROUTES = {
   gtd: "#/gtd",
+  archive: "#/gtd/archive",
   home: "#/home/focus",
   calendar: "#/home/calendar",
   progress: "#/home/progress",
@@ -37,6 +38,10 @@ export function parseAppRoute(input = "") {
   const rawHash = typeof input === "string" ? input.trim() : "";
   const hash = ROUTE_ALIASES[rawHash] || rawHash || APP_ROUTES.home;
   const normalized = hash.startsWith("#") ? hash : `#${hash.startsWith("/") ? hash : `/${hash}`}`;
+
+  if (normalized === APP_ROUTES.archive) {
+    return { section: "archive", noteSection: null, canonicalHash: APP_ROUTES.archive };
+  }
 
   if (normalized === APP_ROUTES.gtd) {
     return { section: "gtd", noteSection: null, canonicalHash: APP_ROUTES.gtd };

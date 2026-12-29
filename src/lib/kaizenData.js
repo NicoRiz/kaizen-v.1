@@ -18,6 +18,7 @@ export const STORAGE_KEYS = {
   waitingFor: "kaizen:v1:gtd:waitingFor",
   somedayMaybe: "kaizen:v1:gtd:somedayMaybe",
   archiveItems: "kaizen:v1:gtd:archiveItems",
+  archiveFolders: "kaizen:v1:gtd:archiveFolders",
   areas: "kaizen:v1:areas",
   habits: "kaizen:v1:habits",
   habitLogs: "kaizen:v1:habitLogs",
@@ -113,6 +114,7 @@ export const COLLECTIONS = [
     kind: "array",
     fallback: [],
   },
+  { name: "archiveFolders", storageKey: STORAGE_KEYS.archiveFolders, kind: "array", fallback: [] },
   { name: "areas", storageKey: STORAGE_KEYS.areas, kind: "array", fallback: [] },
   { name: "habits", storageKey: STORAGE_KEYS.habits, kind: "array", fallback: [] },
   {

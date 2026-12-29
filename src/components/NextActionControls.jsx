@@ -1,6 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BasicItemModal } from './GtdPage.jsx';
+import { BasicItemModal } from './ListItems.jsx';
+import FocusLayer from './FocusLayer.jsx';
 import ScheduleTaskModal from './ScheduleTaskModal.jsx';
 import { createId } from '../lib/syncCore.js';
 
@@ -12,35 +13,6 @@ const options = [
   ['edit', 'Modifica azione', 'm16 3 5 5-12 12-6 1 1-6ZM14 5l5 5'],
   ['delete', 'Elimina azione', 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7'],
 ];
-
-// Keep focus inside a modal and restore it to a surviving control after a move.
-function FocusLayer({ children, onClose }) {
-  const root = useRef(null);
-  const previousFocus = useRef(document.activeElement);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const previous = previousFocus.current;
-    const focusable = () => [...root.current.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]')]
-      .filter(element => element.getClientRects().length);
-    if (!root.current.contains(document.activeElement)) focusable()[0]?.focus();
-    function keydown(event) {
-      if (event.key === 'Escape') { event.preventDefault(); close.current(); }
-      if (event.key !== 'Tab') return;
-      const items = focusable();
-      const first = items[0], last = items.at(-1);
-      if (event.shiftKey && (document.activeElement === first || !root.current.contains(document.activeElement))) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && (document.activeElement === last || !root.current.contains(document.activeElement))) { event.preventDefault(); first?.focus(); }
-    }
-    document.addEventListener('keydown', keydown);
-    return () => {
-      document.removeEventListener('keydown', keydown);
-      if (previous?.isConnected) previous.focus();
-      else document.querySelector('#pending-next-actions button, [data-next-actions-panel]')?.focus();
-    };
-  }, []);
-  return createPortal(<div ref={root}>{children}</div>, document.body);
-}
 
 export default function NextActionControls({ action, areas, projects, today, onCommand, onFeedback, onOpenReminder }) {
   const trigger = useRef(null);
