@@ -31,10 +31,12 @@ import {
   upsertHabitLog,
 } from "./lib/habits.js";
 import { reminderKey } from "./lib/reminders.js";
+import { saveFolder, saveEntry } from "./lib/archive.js";
 import { parseAppRoute, routeForSection } from "./lib/navigation.js";
 import { applyNextActionCommand, NEXT_ACTION_COLLECTIONS, reconcileSomedayReferences, somedayActionViews } from './lib/nextActions.js';
 
 const PRIMARY_SECTIONS = {
+  archive: "archive",
   areas: "areas",
   calendar: "calendar",
   gtd: "gtd",
@@ -1011,40 +1013,24 @@ export default function App() {
     );
   }
 
-  function saveArchiveItem(itemInput) {
-    const timestamp = nowIso();
-    const cleanTitle = itemInput.title.trim();
+  function saveArchiveFolder(input) {
+    const id = input.id || createId();
+    const saved = updateCollection("archiveFolders", folders => saveFolder(folders, input, id, nowIso()));
+    if (saved === false) throw new Error("Cartella non salvata. Verifica lo spazio disponibile e riprova.");
+    return id;
+  }
 
-    if (!cleanTitle) {
-      return;
+  async function saveArchiveItem(input) {
+    const id = input.id || createId();
+    const uploaded = input.files.length ? await sync.uploadArchiveAttachments(id, input.files) : [];
+    try {
+      const saved = updateCollection("archiveItems", (items, data) =>
+        saveEntry(items, data.archiveFolders, input, id, uploaded, nowIso()));
+      if (saved === false) throw new Error("Voce non salvata. Verifica lo spazio disponibile e riprova.");
+    } catch (error) {
+      if (uploaded.length) await sync.deleteArchiveAttachments(uploaded);
+      throw error;
     }
-
-    updateCollection("archiveItems", (currentItems) => {
-      if (itemInput.id) {
-        return currentItems.map((item) =>
-          item.id === itemInput.id
-            ? {
-                ...item,
-                title: cleanTitle,
-                content: itemInput.content.trim(),
-                updatedAt: timestamp,
-              }
-            : item,
-        );
-      }
-
-      return [
-        {
-          id: createId(),
-          title: cleanTitle,
-          content: itemInput.content.trim(),
-          createdAt: timestamp,
-          updatedAt: timestamp,
-          archivedAt: timestamp,
-        },
-        ...currentItems,
-      ];
-    });
   }
 
   async function deleteArchiveItem(itemId) {
@@ -1163,13 +1149,18 @@ export default function App() {
     );
   }
 
-  if (activeSection === PRIMARY_SECTIONS.gtd) {
+  if (activeSection === PRIMARY_SECTIONS.gtd || activeSection === PRIMARY_SECTIONS.archive) {
     return (
       <>
         {workspaceTools}
         <GtdPage
           areas={areas}
           archiveItems={archiveItems}
+          archiveFolders={kaizenData.archiveFolders}
+          inArchive={activeSection === PRIMARY_SECTIONS.archive}
+          onNavigate={navigate}
+          canUpload={sync.canUseCloud}
+          onSaveArchiveFolder={saveArchiveFolder}
           onCreateProject={createDetailedProject}
           onDeleteArchiveItem={deleteArchiveItem}
           onDownloadArchiveAttachment={sync.downloadArchiveAttachment}

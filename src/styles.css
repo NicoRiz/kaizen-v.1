@@ -3519,3 +3519,72 @@ h2 {
 .capture-panel .focus-inbox .simple-list-main strong { overflow-wrap: anywhere; text-align: left; }
 .capture-panel .focus-inbox .text-link-button { min-height: 44px; }
 .capture-panel .focus-inbox .focus-empty { margin: 0; padding: 3px 0; }
+
+/* Keep the archive shortcut beside Focus even on compact phones. */
+.focus-page .topbar {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 8px;
+}
+.archive-link,
+.archive-actions button,
+.archive-rename {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--accent);
+  background: var(--surface);
+  font-size: .875rem;
+  font-weight: 700;
+}
+.archive-link {
+  background: var(--accent-soft);
+}
+.archive-link:hover,
+.archive-actions button:hover,
+.archive-rename:hover { border-color: var(--accent); }
+.archive-actions,
+.archive-folders { display: flex; gap: 8px; min-width: 0; }
+.archive-actions .archive-primary { background: var(--accent); color: white; }
+.archive-primary span { font-size: 1.25rem; font-weight: 500; }
+.archive-panel, .archive-editor .note-form { grid-template-columns: minmax(0, 1fr); }
+.archive-folders { flex: 1; }
+.archive-filters input { flex: 1; }
+.archive-panel select,
+.archive-editor select {
+  min-width: 0;
+  width: 100%;
+  height: 48px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0 10px;
+  font-weight: 650;
+  background: white;
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+.archive-panel .note-card-main span { color: var(--muted); text-transform: none; }
+.archive-editor .note-form label { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.archive-editor .note-form textarea { min-height: 112px; }
+.archive-editor .note-form input[type=file] { padding: 10px; }
+.archive-editor .clear-files { background: none; border: none; color: var(--accent); min-height: 44px; justify-self: start; font-size: .85rem; }
+.archive-editor .modal-actions { grid-template-columns: 1fr 1fr; }
+.archive-editor .note-form :focus-visible,
+.archive-filters :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 640px) {
+  .archive-filters { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .archive-actions button { flex: 1 1 auto; font-size: .82rem; padding: 0 6px; gap: 4px; }
+  .archive-editor .note-form :is(input, textarea, select) { font-size: 1rem; }
+}
+
+.tab-list.gtd-tabs { display: grid; grid-template-columns: 1fr 1fr 1.25fr 1fr; }
+.gtd-tabs button { min-width: 0; min-height: 44px; padding-inline: 2px; text-wrap: balance; }
+@media (max-width: 430px) {
+  .gtd-tabs button { font-size: .76rem; }
+}
